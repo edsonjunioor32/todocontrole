@@ -988,6 +988,24 @@ input.month-select {
   margin-top: 0;
   font-size: 7px;
 }
+.logo-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 5px;
+  border-radius: inherit;
+  background: #ffffff;
+  object-fit: contain;
+}
+.logo-flag-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 2px;
+  border-radius: inherit;
+  background: #ffffff;
+  object-fit: contain;
+}
 
 /* ---------- tela de gráficos ---------- */
 .charts-page .content {

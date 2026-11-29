@@ -60,6 +60,38 @@ const CARD_BRANDS: Rule[] = [
   [/diners/, mk('diners', 'Diners Club', 'DC', '#0079be')],
 ];
 
+const DEBOUNCE_DOMAINS: Record<string, string> = {
+  nubank: 'nubank.com.br',
+  itau: 'itau.com.br',
+  bradesco: 'bradesco.com.br',
+  bb: 'bb.com.br',
+  santander: 'santander.com.br',
+  caixa: 'caixa.gov.br',
+  inter: 'inter.co',
+  c6: 'c6bank.com.br',
+  btg: 'btgpactual.com',
+  xp: 'xpi.com.br',
+  mercadopago: 'mercadopago.com.br',
+  picpay: 'picpay.com',
+  pagbank: 'pagbank.com.br',
+  safra: 'safra.com.br',
+  sicredi: 'sicredi.com.br',
+  sicoob: 'sicoob.com.br',
+  neon: 'neon.com.br',
+  nomad: 'nomadglobal.com',
+  wise: 'wise.com',
+  revolut: 'revolut.com',
+  pan: 'bancopan.com.br',
+  tesouro: 'tesourodireto.com.br',
+  binance: 'binance.com',
+  visa: 'visa.com',
+  mastercard: 'mastercard.com',
+  elo: 'elo.com.br',
+  amex: 'americanexpress.com',
+  hipercard: 'hipercard.com.br',
+  diners: 'dinersclub.com',
+};
+
 function norm(text: string): string {
   return text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 }
@@ -84,4 +116,10 @@ export function institutionMark(name: string, color?: string | null): BrandMark 
 
 export function cardBrandMark(brand: string | null | undefined, name = ''): BrandMark | null {
   return match(CARD_BRANDS, `${brand ?? ''} ${name}`);
+}
+
+/** URL do logo remoto opcional, usando o endpoint informado pelo usuário. */
+export function debounceLogoUrl(mark: BrandMark | null | undefined): string | null {
+  const domain = mark ? DEBOUNCE_DOMAINS[mark.key] : undefined;
+  return domain ? `https://logo.debounce.com/${domain}` : null;
 }

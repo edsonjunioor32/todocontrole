@@ -1,10 +1,9 @@
 <script lang="ts">
-  import { cardBrandMark, institutionMark } from '../lib/logos.ts';
+  import { cardBrandMark, debounceLogoUrl, institutionMark } from '../lib/logos.ts';
 
   /**
-   * Monograma local da instituição no formato dos badges do v1 (.account-badge / .card-badge:
-   * 46×46, cantos de 14px, sombra e brilho interno). A bandeira do cartão vira o selo do
-   * canto (.card-brand-corner). Nada é baixado de serviços externos.
+   * Usa o logo remoto da Debounce quando o banco/bandeira é conhecido e mantém o monograma
+   * local como fallback para nomes personalizados ou quando o endpoint não responde.
    */
   interface Props {
     name: string;
@@ -17,6 +16,11 @@
 
   const mark = $derived(institutionMark(name, color));
   const flag = $derived(brand !== undefined ? cardBrandMark(brand, name) : null);
+  const markUrl = $derived(debounceLogoUrl(mark));
+  const flagUrl = $derived(debounceLogoUrl(flag));
+  let failedUrls = $state<string[]>([]);
+  const showMarkLogo = $derived(Boolean(markUrl && !failedUrls.includes(markUrl)));
+  const showFlagLogo = $derived(Boolean(flagUrl && !failedUrls.includes(flagUrl)));
   const label = $derived(
     [mark.key === 'generic' ? null : mark.label, flag?.label].filter(Boolean).join(' · '),
   );
@@ -36,10 +40,18 @@
   aria-hidden={label ? undefined : 'true'}
   title={label || undefined}
 >
-  {mark.monogram}
+  {#if showMarkLogo && markUrl}
+    <img class="logo-image" src={markUrl} alt="" aria-hidden="true" referrerpolicy="no-referrer" onerror={() => (failedUrls = [...failedUrls, markUrl])} />
+  {:else}
+    {mark.monogram}
+  {/if}
   {#if flag}
-    <span class="logo-flag card-brand-corner" style:background={flag.bg} style:color={flag.fg} aria-hidden="true"
-      >{flag.monogram}</span
-    >
+    <span class="logo-flag card-brand-corner" style:background={flag.bg} style:color={flag.fg} aria-hidden="true">
+      {#if showFlagLogo && flagUrl}
+        <img class="logo-flag-image" src={flagUrl} alt="" aria-hidden="true" referrerpolicy="no-referrer" onerror={() => (failedUrls = [...failedUrls, flagUrl])} />
+      {:else}
+        {flag.monogram}
+      {/if}
+    </span>
   {/if}
 </span>

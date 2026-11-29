@@ -123,13 +123,15 @@
 </script>
 
 <article class="card section" aria-labelledby="goals-title">
-  <h2 id="goals-title">Metas</h2>
+  <div class="section-heading">
+    <div><h2 id="goals-title">Metas e sonhos</h2><p>Transforme objetivos em progresso visível.</p></div>
+  </div>
   {#if msg}<p class="ok-text" role="status">{msg}</p>{/if}
   <Status {loading} {error} empty={goals.length === 0} emptyText="Nenhuma meta criada." onretry={load} />
   {#if !loading && !error && goals.length > 0}
-    <ul class="list">
+    <ul class="goal-list">
       {#each goals as g (g.id)}
-        <li class="item stack">
+        <li class="goal-row stack">
           <div class="spread">
             <strong>{g.name}</strong>
             <span>{formatBRL(g.currentCents)} de {formatBRL(g.targetCents)}</span>

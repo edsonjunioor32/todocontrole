@@ -54,7 +54,14 @@
     {/if}</Topbar>
   <div class="content">
 
-  <div class="tabs" role="tablist" aria-label="Seções do planejamento">
+  <div class="card section planning-tabs" role="tablist" aria-label="Seções do planejamento">
+    <div class="section-heading">
+      <div>
+        <h2>Organize o próximo passo</h2>
+        <p>Escolha uma visão para acompanhar seus compromissos financeiros.</p>
+      </div>
+    </div>
+    <div class="tabs">
     {#each TABS as t, i (t.id)}
       <button
         type="button"
@@ -68,6 +75,7 @@
         onkeydown={(e) => keyNav(e, i)}>{t.label}</button
       >
     {/each}
+    </div>
   </div>
 
   <Status {loading} {error} onretry={load} />

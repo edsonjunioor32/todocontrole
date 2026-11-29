@@ -72,24 +72,18 @@
   <Topbar id="rep-title" title="Relatórios & Analytics" subtitle="Métricas detalhadas para guiar suas decisões" />
   <div class="content">
 
-  <form class="card section form filters" onsubmit={(e) => e.preventDefault()} aria-label="Filtros do relatório">
-    <div class="row">
-      <label class="field">
-        <span>Período</span>
-        <select bind:value={preset}>
-          {#each Object.entries(PERIOD_LABEL) as [k, v] (k)}<option value={k}>{v}</option>{/each}
-        </select>
-      </label>
+  <form class="card section" onsubmit={(e) => e.preventDefault()} aria-label="Filtros do relatório">
+    <div class="section-heading">
+      <div><h2>Filtros do relatório</h2><p>Combine período e agrupamento para uma análise precisa.</p></div>
+      <span class="summary-card-badge" aria-hidden="true">⌁</span>
+    </div>
+    <div class="filter-grid report-filter-grid">
+      <label class="field filter-field"><span>Período</span><select bind:value={preset}>{#each Object.entries(PERIOD_LABEL) as [k, v] (k)}<option value={k}>{v}</option>{/each}</select></label>
       {#if preset === 'custom'}
-        <label class="field"><span>De</span><input type="date" bind:value={customFrom} /></label>
-        <label class="field"><span>Até</span><input type="date" bind:value={customTo} /></label>
+        <label class="field filter-field"><span>De</span><input type="date" bind:value={customFrom} /></label>
+        <label class="field filter-field"><span>Até</span><input type="date" bind:value={customTo} /></label>
       {/if}
-      <label class="field">
-        <span>Agrupar por</span>
-        <select bind:value={groupBy}>
-          {#each Object.entries(GROUP_LABEL) as [k, v] (k)}<option value={k}>{v}</option>{/each}
-        </select>
-      </label>
+      <label class="field filter-field"><span>Agrupar por</span><select bind:value={groupBy}>{#each Object.entries(GROUP_LABEL) as [k, v] (k)}<option value={k}>{v}</option>{/each}</select></label>
     </div>
   </form>
 
@@ -98,51 +92,35 @@
   {#if !loading && !error && data && data.totals.count > 0}
     {@const t = data.totals}
     <p class="muted small">{formatDate(data.from)} a {formatDate(data.to)} · {t.count} lançamento(s)</p>
-    <div class="grid auto-grid">
-      <article class="card section">
-        <h2>Totais</h2>
-        <ul class="plain">
-          <li><span>Despesas</span><strong>{formatBRL(t.expenseCents)}</strong></li>
-          <li><span>Estornos / créditos</span><strong>{formatBRL(t.refundCents)}</strong></li>
-          <li><span>Despesa líquida</span><strong>{formatBRL(t.netExpenseCents)}</strong></li>
-          <li><span>Receitas</span><strong class="positive">{formatBRL(t.incomeCents)}</strong></li>
-        </ul>
-      </article>
-      <article class="card section">
-        <Donut
-          title="Despesa líquida: titular × terceiros"
-          slices={[
-            { label: 'Minha parte', value: t.selfExpenseCents, color: 'var(--accent)' },
-            { label: 'Terceiros', value: t.thirdPartyExpenseCents, color: 'var(--indigo)' },
-          ]}
-        />
-      </article>
+    <div class="grid summary-grid">
+      <article class="card summary-card expense"><div class="summary-card-header"><span class="label">Despesas no período</span><span class="summary-card-badge">↓</span></div><div class="value negative">{formatBRL(t.expenseCents)}</div><div class="helper">Total bruto de saídas</div></article>
+      <article class="card summary-card income"><div class="summary-card-header"><span class="label">Receitas no período</span><span class="summary-card-badge">↑</span></div><div class="value positive">{formatBRL(t.incomeCents)}</div><div class="helper">Entradas confirmadas</div></article>
+      <article class="card summary-card limit"><div class="summary-card-header"><span class="label">Despesa líquida</span><span class="summary-card-badge">◐</span></div><div class="value negative">{formatBRL(t.netExpenseCents)}</div><div class="helper">Após estornos e créditos</div></article>
+      <article class="card summary-card net-balance"><div class="summary-card-header"><span class="label">Minha parte</span><span class="summary-card-badge">◆</span></div><div class="value accent">{formatBRL(t.selfExpenseCents)}</div><div class="helper">Terceiros: {formatBRL(t.thirdPartyExpenseCents)}</div></article>
     </div>
 
     {#if groups.length > 0}
+      <div class="grid two-column" style="margin-bottom:24px">
+        <section class="card section">
+          <div class="section-heading"><div><h2>Ranking de Despesas por {GROUP_LABEL[groupBy]}</h2><p>Detalhamento do período selecionado</p></div><span class="summary-card-badge">▥</span></div>
+          <BarChart title="Despesa líquida por {GROUP_LABEL[groupBy].toLowerCase()}" items={groups.map((g) => ({ key: g.key, label: label(g), value: g.netExpenseCents }))} />
+          <div class="report-bars" aria-label="Ranking resumido">
+            {#each groups.slice(0, 6) as g (g.key)}<div class="report-bar-row"><span class="report-label">{label(g)}</span><div class="report-bar"><span style:width="{groups[0]?.netExpenseCents ? Math.min(100, (g.netExpenseCents / groups[0].netExpenseCents) * 100) : 0}%"></span></div><strong>{formatBRL(g.netExpenseCents)}</strong></div>{/each}
+          </div>
+        </section>
+        <section class="card section">
+          <div class="section-heading"><div><h2>Fluxo Consolidado</h2><p>Entradas, saídas e composição da despesa</p></div></div>
+          <Donut title="Despesa líquida: titular × terceiros" slices={[{ label: 'Minha parte', value: t.selfExpenseCents, color: 'var(--accent)' }, { label: 'Terceiros', value: t.thirdPartyExpenseCents, color: 'var(--indigo)' }]} />
+          <div class="budget-list">
+            <div class="budget-row"><div><strong>Receitas</strong><span class="positive">{formatBRL(t.incomeCents)}</span></div><div class="progress teal"><span style="width:100%"></span></div></div>
+            <div class="budget-row"><div><strong>Despesas líquidas</strong><span class="negative">{formatBRL(t.netExpenseCents)}</span></div><div class="progress red"><span style="width:{t.incomeCents ? Math.min(100, (t.netExpenseCents / t.incomeCents) * 100) : 0}%"></span></div></div>
+          </div>
+        </section>
+      </div>
       <article class="card section">
-        <BarChart
-          title="Despesa líquida por {GROUP_LABEL[groupBy].toLowerCase()}"
-          items={groups.map((g) => ({ key: g.key, label: label(g), value: g.netExpenseCents }))}
-        />
-        <h2 class="section-title">Grupos (selecione para ver os lançamentos)</h2>
+        <div class="section-heading"><div><h2>Grupos detalhados</h2><p>Selecione um grupo para ver os lançamentos relacionados</p></div></div>
         <ul class="list">
-          {#each groups as g (g.key)}
-            <li>
-              <button type="button" class="drill item" onclick={() => (drill = g)}>
-                <span class="item-main">
-                  <strong>{label(g)}</strong>
-                  <span class="muted small">
-                    {g.count} lanç. · minha parte {formatBRL(g.selfExpenseCents)} · terceiros {formatBRL(
-                      g.thirdPartyExpenseCents,
-                    )}
-                    {#if g.incomeCents}· receitas {formatBRL(g.incomeCents)}{/if}
-                  </span>
-                </span>
-                <span class="item-side">{formatBRL(g.netExpenseCents)}</span>
-              </button>
-            </li>
-          {/each}
+          {#each groups as g (g.key)}<li><button type="button" class="drill item" onclick={() => (drill = g)}><span class="item-main"><strong>{label(g)}</strong><span class="muted small">{g.count} lanç. · minha parte {formatBRL(g.selfExpenseCents)} · terceiros {formatBRL(g.thirdPartyExpenseCents)}{#if g.incomeCents} · receitas {formatBRL(g.incomeCents)}{/if}</span></span><span class="item-side">{formatBRL(g.netExpenseCents)}</span></button></li>{/each}
         </ul>
       </article>
     {/if}

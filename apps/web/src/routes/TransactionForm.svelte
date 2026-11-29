@@ -154,25 +154,18 @@
   }
 </script>
 
-<form class="form" onsubmit={submit} novalidate aria-label="Lançamento">
-  <fieldset class="seg" disabled={isEdit}>
-    <legend>Tipo</legend>
-    {#each [['expense', 'Despesa'], ['income', 'Receita'], ['refund', 'Estorno']] as [v, l] (v)}
-      <label class="seg-item">
-        <input type="radio" name="type" value={v} bind:group={type} />
-        <span>{l}</span>
-      </label>
-    {/each}
-  </fieldset>
-
+<form class="form-grid" onsubmit={submit} novalidate aria-label="Lançamento">
   <label class="field">
-    <span>Descrição</span>
-    <input name="description" bind:value={description} maxlength="200" required />
+    <span>Tipo de Operação</span>
+    <select name="type" bind:value={type} disabled={isEdit}>
+      <option value="expense">Despesa</option>
+      <option value="income">Receita / Entrada</option>
+      <option value="refund">Estorno</option>
+    </select>
   </label>
 
-  <div class="row">
-    <label class="field">
-      <span>Valor (R$)</span>
+  <label class="field">
+    <span>Valor (R$)</span>
       <input
         name="amount"
         inputmode="decimal"
@@ -181,15 +174,20 @@
         aria-invalid={amountText && amountCents === null ? 'true' : undefined}
         required
       />
-    </label>
-    <label class="field">
-      <span>Data</span>
-      <input type="date" name="date" bind:value={date} required />
-    </label>
-  </div>
+  </label>
+
+  <label class="field wide">
+    <span>Descrição do Lançamento</span>
+    <input aria-label="Descrição" name="description" bind:value={description} maxlength="200" placeholder="Ex.: Supermercado, aluguel ou salário" required />
+  </label>
 
   <label class="field">
-    <span>Conta ou cartão</span>
+    <span>Data do lançamento</span>
+    <input type="date" name="date" bind:value={date} required />
+  </label>
+
+  <label class="field">
+    <span>Banco / Conta ou Cartão</span>
     <select name="where" bind:value={where} disabled={isEdit} required>
       {#if refs.cards.length}
         <optgroup label="Cartões">
@@ -208,30 +206,30 @@
     </select>
   </label>
 
-  <div class="row">
-    <label class="field">
-      <span>Categoria</span>
+  <label class="field">
+    <span>Categoria</span>
       <select name="category" bind:value={categoryId}>
         <option value="">Sem categoria</option>
         {#each categories as c (c.id)}<option value={c.id}>{c.label}</option>{/each}
       </select>
-    </label>
-    <label class="field">
-      <span>Status</span>
+  </label>
+
+  <label class="field">
+    <span>Status</span>
       <select name="status" bind:value={status}>
         <option value="paid">Pago</option>
         <option value="pending">Pendente</option>
       </select>
-    </label>
-  </div>
+  </label>
 
   {#if canInstall}
     <label class="field">
-      <span>Parcelas</span>
-      <input type="number" name="installments" min="1" max="120" bind:value={installments} />
+      <span>Parcelas da compra</span>
+      <input aria-label="Parcelas" type="number" name="installments" min="1" max="120" bind:value={installments} />
+      <small>As parcelas serão distribuídas pelos meses da fatura.</small>
     </label>
     {#if plan.length > 1}
-      <div class="preview" aria-live="polite">
+      <div class="preview wide" aria-live="polite">
         <h3>Parcelas</h3>
         <ul class="plain" data-testid="installments-preview">
           {#each plan as p (p.number)}
@@ -247,8 +245,8 @@
     {/if}
   {/if}
 
-  <fieldset class="field">
-    <legend>Divisão</legend>
+  <fieldset class="field wide">
+    <legend>Divisão com terceiros</legend>
     <select name="splitMode" bind:value={split.mode} aria-label="Modo de divisão">
       {#each MODES as m (m.value)}<option value={m.value}>{m.label}</option>{/each}
     </select>
@@ -294,13 +292,13 @@
     </div>
   </fieldset>
 
-  <label class="field">
+  <label class="field wide">
     <span>Observação</span>
-    <textarea name="note" rows="2" maxlength="1000" bind:value={note}></textarea>
+    <textarea name="note" rows="3" maxlength="1000" placeholder="Anote algo importante" bind:value={note}></textarea>
   </label>
 
-  {#if error}<p class="error-text" role="alert">{error}</p>{/if}
-  <div class="actions">
+  {#if error}<p class="error-text wide" role="alert">{error}</p>{/if}
+  <div class="actions wide">
     {#if oncancel}<button type="button" class="button ghost" onclick={oncancel}>Cancelar</button>{/if}
     <button type="submit" class="button primary" disabled={busy}>
       {busy ? 'Salvando…' : isEdit ? 'Salvar alterações' : 'Lançar'}

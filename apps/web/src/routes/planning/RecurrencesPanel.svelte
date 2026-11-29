@@ -170,17 +170,17 @@
 </script>
 
 <article class="card section" aria-labelledby="rec-title">
-  <div class="spread">
-    <h2 id="rec-title">Recorrências</h2>
-    <button type="button" class="button small" onclick={run}>Gerar pendentes agora</button>
+  <div class="section-heading">
+    <div><h2 id="rec-title">Recorrências</h2><p>Automatize lançamentos que se repetem.</p></div>
+    <div class="actions"><button type="button" class="button small" onclick={run}>Gerar pendentes agora</button></div>
   </div>
   {#if msg}<p class="ok-text" role="status">{msg}</p>{/if}
   <Status {loading} {error} empty={items.length === 0} emptyText="Nenhuma recorrência cadastrada." onretry={load} />
   {#if !loading && !error && items.length > 0}
-    <ul class="list">
+    <ul class="account-list">
       {#each items as r (r.id)}
         {@const origin = r.cardId ? nameOf(refs.cards, r.cardId) : nameOf(refs.accounts, r.accountId)}
-        <li class="item">
+        <li class="account-row">
           <Logo name={origin} size={38} />
           <div class="item-main">
             <strong>{r.description}</strong>

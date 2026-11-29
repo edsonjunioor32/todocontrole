@@ -15,6 +15,7 @@
   import Telegram from './routes/Telegram.svelte';
 
   let main: HTMLElement | undefined = $state();
+  let menuToggle: HTMLButtonElement | undefined = $state();
   let moreToggle: HTMLButtonElement | undefined = $state();
   let moreItems: HTMLButtonElement[] = $state([]);
   let sidebarOpen = $state(false);
@@ -45,6 +46,12 @@
     moreToggle?.focus();
   }
 
+  async function closeSidebar() {
+    sidebarOpen = false;
+    await tick();
+    menuToggle?.focus();
+  }
+
   function toggleMore() {
     if (moreOpen) {
       closeMore();
@@ -60,19 +67,29 @@
     moreOpen = false;
     void restoreMoreFocus();
   }
+
+  function handleShellKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape') {
+      if (moreOpen) closeMore();
+      if (sidebarOpen) closeSidebar();
+    }
+  }
 </script>
+
+<svelte:window onkeydown={handleShellKeydown} />
 
 {#if !session.loggedIn}
   <Login {api} onlogin={() => router.go('home')} />
 {:else}
   <button type="button" class="skip" onclick={() => main?.focus()}>Pular para o conteúdo</button>
-  <button
+    <button
     type="button"
     class="icon-button menu-button"
     aria-label={sidebarOpen ? 'Fechar menu lateral' : 'Abrir menu lateral'}
     aria-expanded={sidebarOpen}
     aria-controls="sidebar"
     onclick={() => (sidebarOpen = !sidebarOpen)}
+      bind:this={menuToggle}
   >
     <Icon name="menu" size={20} />
   </button>
@@ -93,7 +110,7 @@
             class:active={router.current === r.name}
             href={`#/${r.name}`}
             aria-current={router.current === r.name ? 'page' : undefined}
-            onclick={() => (sidebarOpen = false)}
+            onclick={closeSidebar}
           >
             <span class="nav-icon"><Icon name={r.icon} size={18} /></span>
             <span>{r.label}</span>
@@ -103,13 +120,13 @@
       <div class="sidebar-footer">
         <div class="privacy-badge">
           <span class="privacy-dot"></span>
-          <span>Sincronizado com o servidor</span>
+          <span>Armazenamento local seguro</span>
         </div>
         <div class="user-snippet">
           <div class="user-avatar">TC</div>
           <div class="user-meta">
             <strong>Minha Carteira</strong>
-            <span>v2 · Svelte PWA</span>
+            <span>v3.2 · Local-first</span>
           </div>
         </div>
       </div>
@@ -129,6 +146,16 @@
       {/key}
     </main>
   </div>
+
+  {#if sidebarOpen}
+    <button
+      type="button"
+      class="mobile-more-backdrop sidebar-backdrop"
+      style="z-index: 25;"
+      aria-label="Fechar menu lateral"
+      onclick={closeSidebar}
+    ></button>
+  {/if}
 
   {#if moreOpen}
     <button

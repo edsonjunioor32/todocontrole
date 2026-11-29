@@ -33,7 +33,10 @@
 </script>
 
 <article class="card section danger-zone" aria-labelledby="danger-title">
-  <h2 id="danger-title">Excluir todos os lançamentos</h2>
+  <div class="section-heading">
+    <div><h2 id="danger-title">Zona de atenção</h2><p>Operações irreversíveis exigem confirmação.</p></div>
+  </div>
+  <h3>Excluir todos os lançamentos</h3>
   <p class="muted">
     Remove todos os lançamentos (cadastros, metas e orçamentos continuam). Faça um backup antes.
   </p>

@@ -106,8 +106,10 @@
 {#if msg}<p class="ok-text" role="status">{msg}</p>{/if}
 
 <article class="card section" aria-labelledby="exp-title">
-  <h2 id="exp-title">Exportar dados</h2>
-  <p class="muted">Backup completo em JSON ou os lançamentos em CSV (abre no Excel).</p>
+  <div class="section-heading">
+    <div><h2 id="exp-title">Backup e portabilidade</h2><p>Seus dados permanecem sob seu controle.</p></div>
+  </div>
+  <p class="muted">Exporte o backup completo em JSON ou os lançamentos em CSV para abrir no Excel.</p>
   <div class="actions wrap">
     <button type="button" class="button" onclick={exportJson} disabled={busy}>Baixar backup JSON</button>
     <button type="button" class="button" onclick={exportCsv} disabled={busy}>Baixar lançamentos CSV</button>
@@ -115,7 +117,9 @@
 </article>
 
 <article class="card section" aria-labelledby="bkp-title">
-  <h2 id="bkp-title">Restaurar backup</h2>
+  <div class="section-heading">
+    <div><h2 id="bkp-title">Restaurar backup</h2><p>Mescle ou substitua os dados deste ambiente.</p></div>
+  </div>
   <form class="form" onsubmit={restore}>
     <label class="field">
       <span>Arquivo de backup (.json)</span>
@@ -143,7 +147,9 @@
 </article>
 
 <article class="card section" aria-labelledby="leg-title">
-  <h2 id="leg-title">Importar do app antigo</h2>
+  <div class="section-heading">
+    <div><h2 id="leg-title">Importar do app antigo</h2><p>Revise o conteúdo antes de gravar.</p></div>
+  </div>
   <p class="muted">Escolha o JSON exportado pelo app antigo; mostramos um relatório antes de gravar.</p>
   <label class="field">
     <span>Arquivo do app antigo (.json)</span>

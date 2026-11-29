@@ -95,7 +95,9 @@
 </script>
 
 <article class="card section" aria-labelledby="budgets-title">
-  <h2 id="budgets-title">Orçamentos de {formatMonth(month)}</h2>
+  <div class="section-heading">
+    <div><h2 id="budgets-title">Orçamentos de {formatMonth(month)}</h2><p>Defina limites e acompanhe o ritmo das categorias.</p></div>
+  </div>
   <Status
     {loading}
     {error}
@@ -104,9 +106,9 @@
     onretry={load}
   />
   {#if !loading && !error && rows.length > 0}
-    <ul class="list" aria-label="Status dos orçamentos">
+    <ul class="budget-list" aria-label="Status dos orçamentos">
       {#each rows as r (r.budgetId)}
-        <li class="item stack budget {r.level}">
+        <li class="budget-row stack budget {r.level}">
           <div class="spread">
             <strong>{r.categoryName}</strong>
             <span class="badge level-{r.level}">{LEVEL_LABEL[r.level]}</span>

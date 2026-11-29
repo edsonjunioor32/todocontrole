@@ -82,7 +82,9 @@
 
   <div class="grid auto-grid">
     <article class="card section">
-      <h2>Telegram</h2>
+      <div class="section-heading">
+        <div><h2>Telegram</h2><p>Conecte mensagens ao seu controle financeiro</p></div>
+      </div>
       <p aria-live="polite">
         {#if tgError}<span class="error-text">Status indisponível: {tgError}</span>
         {:else if !tg}<span class="muted">Verificando conexão…</span>
@@ -110,7 +112,9 @@
     </article>
 
     <article class="card section">
-      <h2>Sessão</h2>
+      <div class="section-heading">
+        <div><h2>Sessão</h2><p>Controle o acesso atual ao aplicativo</p></div>
+      </div>
       <button type="button" class="button danger" onclick={logout} disabled={busy}>Sair</button>
     </article>
   </div>

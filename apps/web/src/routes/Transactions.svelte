@@ -13,6 +13,7 @@
   let month = $state(currentMonth());
   let accountId = $state('');
   let cardId = $state('');
+  let categoryId = $state('');
   let personId = $state('');
   let refs = $state<Refs | null>(null);
   let txs = $state<Transaction[]>([]);
@@ -61,6 +62,7 @@
         (kindFilter === 'all' ||
           (kindFilter === 'pending' ? t.status === 'pending' : kindFilter === 'income' ? t.type === 'income' || t.type === 'refund' : t.type === 'expense')) &&
         (!accountId || t.accountId === accountId) &&
+        (!categoryId || t.categoryId === categoryId) &&
         (!personId || t.splits.some((s) => s.personId === personId && s.amountCents !== 0)),
     ),
   );
@@ -105,7 +107,7 @@
     <div class="section-heading">
       <div>
         <h2 id="tx-list-title">Extrato de Lançamentos</h2>
-        <p>{visible.length} {visible.length === 1 ? 'resultado encontrado' : 'resultados encontrados'}</p>
+        <p>{visible.length} {visible.length === 1 ? 'resultado encontrado' : 'resultados encontrados'} em {month}</p>
       </div>
       <button type="button" class="button primary" onclick={() => (creating = true)} disabled={!refs}>
         <Icon name="plus" size={16} /> Novo Lançamento
@@ -124,6 +126,15 @@
         <select id="tx-f-card" bind:value={cardId}>
           <option value="">Todos os cartões</option>
           {#each refs?.cards ?? [] as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+        </select>
+      </div>
+      <div class="field filter-field">
+        <label for="tx-f-category">Categoria</label>
+        <select id="tx-f-category" bind:value={categoryId}>
+          <option value="">Todas as categorias</option>
+          {#each refs?.categories ?? [] as c (c.id)}
+            <option value={c.id}>{c.parentId ? '↳ ' : ''}{c.name}</option>
+          {/each}
         </select>
       </div>
       <div class="field filter-field">

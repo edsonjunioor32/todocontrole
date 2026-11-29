@@ -169,53 +169,50 @@
 
   {#if !loading && !error && refs}
     {@const r = refs}
-    <div class="grid auto-grid" role="tabpanel">
+    <div role="tabpanel">
       {#if tab === 'accounts'}
-        <article class="card section">
-          <h2>{acc.id ? 'Editar conta' : 'Nova conta'}</h2>
-          <form class="form" onsubmit={saveAccount}>
-            <label class="field"><span>Nome</span><input bind:value={acc.name} required maxlength="80" /></label>
-            <div class="row">
-              <label class="field">
-                <span>Tipo</span>
-                <select bind:value={acc.type}>
-                  {#each Object.entries(ACCOUNT_TYPE_LABEL) as [v, l] (v)}<option value={v}>{l}</option>{/each}
-                </select>
-              </label>
-              <label class="field"
-                ><span>Saldo inicial (R$)</span><input inputmode="decimal" bind:value={acc.opening} /></label
-              >
+        <div class="grid two-column" style="margin-bottom:24px">
+          <section class="card section">
+            <div class="section-heading">
+              <div><h2>Instituições e Carteiras</h2><p>{r.accounts.length} contas monitoradas</p></div>
+              <span class="summary-card-badge" aria-hidden="true"><Logo name="Conta" color="var(--teal)" /></span>
             </div>
-            {#if formError}<p class="error-text" role="alert">{formError}</p>{/if}
-            <div class="actions">
-              {#if acc.id}<button type="button" class="button ghost" onclick={resetForms}>Cancelar</button>{/if}
-              <button type="submit" class="button primary">Salvar</button>
+            <form class="form" onsubmit={saveAccount}>
+              <label class="field"><span>{acc.id ? 'Nome da conta' : 'Nova conta'}</span><input bind:value={acc.name} placeholder="Ex.: Banco principal" required maxlength="80" /></label>
+              <div class="row">
+                <label class="field"><span>Tipo</span><select bind:value={acc.type}>{#each Object.entries(ACCOUNT_TYPE_LABEL) as [v, l] (v)}<option value={v}>{l}</option>{/each}</select></label>
+                <label class="field"><span>Saldo inicial (R$)</span><input inputmode="decimal" bind:value={acc.opening} /></label>
+              </div>
+              {#if formError}<p class="error-text" role="alert">{formError}</p>{/if}
+              <div class="section-actions">
+                {#if acc.id}<button type="button" class="button small outline" onclick={resetForms}>Cancelar</button>{/if}
+                <button type="submit" class="button primary small">{acc.id ? 'Salvar alterações' : 'Nova Conta'}</button>
+              </div>
+            </form>
+          </section>
+          <section class="card section">
+            <div class="section-heading"><div><h2>Contas cadastradas</h2><p>Saldos e instituições vinculadas</p></div></div>
+            <div class="account-list">
+              {#if r.accounts.length === 0}<div class="empty">Nenhuma conta cadastrada.</div>{/if}
+              {#each r.accounts as a (a.id)}
+                <div class="account-row">
+                  <div class="account-main"><Logo name={a.name} color={a.color} /><div><strong>{a.name}</strong><span>{ACCOUNT_TYPE_LABEL[a.type]} · inicial {formatBRL(a.openingBalanceCents)}</span></div></div>
+                  <div class="row-value"><strong>{formatBRL(a.openingBalanceCents)}</strong><span>saldo inicial</span></div>
+                  <div class="actions wrap">
+                    <button type="button" class="button ghost small" onclick={() => editAccount(a)}>Editar</button>
+                    <button type="button" class="button ghost small danger" onclick={() => remove(a.name, () => api.accounts.remove(a.id))}>Excluir</button>
+                  </div>
+                  <AliasEditor {api} {aliases} entityType="account" entityId={a.id} onchange={load} />
+                </div>
+              {/each}
             </div>
-          </form>
-        </article>
-        <article class="card section">
-          <h2>Contas</h2>
-          {#if r.accounts.length === 0}<p class="muted">Nenhuma conta.</p>{/if}
-          <ul class="list">
-            {#each r.accounts as a (a.id)}
-              <li class="item stack">
-                <div class="spread">
-                  <strong class="with-logo"><Logo name={a.name} color={a.color} />{a.name}</strong>
-                  <span class="muted small">{ACCOUNT_TYPE_LABEL[a.type]} · inicial {formatBRL(a.openingBalanceCents)}</span>
-                </div>
-                <AliasEditor {api} {aliases} entityType="account" entityId={a.id} onchange={load} />
-                <div class="actions wrap">
-                  <button type="button" class="button ghost small" onclick={() => editAccount(a)}>Editar</button>
-                  <button type="button" class="button ghost small danger" onclick={() => remove(a.name, () => api.accounts.remove(a.id))}>Excluir</button>
-                </div>
-              </li>
-            {/each}
-          </ul>
-        </article>
+          </section>
+        </div>
       {:else if tab === 'cards'}
-        <article class="card section">
-          <h2>{card.id ? 'Editar cartão' : 'Novo cartão'}</h2>
-          <form class="form" onsubmit={saveCard}>
+        <div class="grid two-column" style="margin-bottom:24px">
+          <section class="card section">
+            <div class="section-heading"><div><h2>{card.id ? 'Editar cartão' : 'Novo cartão'}</h2><p>Faturas e datas de corte</p></div></div>
+            <form class="form" onsubmit={saveCard}>
             <div class="row">
               <label class="field"><span>Nome</span><input bind:value={card.name} required maxlength="80" /></label>
               <label class="field"><span>Bandeira</span><input bind:value={card.brand} maxlength="40" /></label>
@@ -235,39 +232,33 @@
               </label>
             </div>
             {#if formError}<p class="error-text" role="alert">{formError}</p>{/if}
-            <div class="actions">
+            <div class="section-actions">
               {#if card.id}<button type="button" class="button ghost" onclick={resetForms}>Cancelar</button>{/if}
-              <button type="submit" class="button primary">Salvar</button>
+              <button type="submit" class="button primary small">Salvar cartão</button>
             </div>
-          </form>
-        </article>
-        <article class="card section">
-          <h2>Cartões</h2>
-          {#if r.cards.length === 0}<p class="muted">Nenhum cartão.</p>{/if}
-          <ul class="list">
+            </form>
+          </section>
+          <section class="card section">
+            <div class="section-heading"><div><h2>Cartões de Crédito</h2><p>Limite, fatura e datas importantes</p></div><button type="button" class="button small outline" onclick={() => (tab = 'accounts')}>Ver contas</button></div>
+            <div class="card-list">
+            {#if r.cards.length === 0}<div class="empty">Nenhum cartão cadastrado.</div>{/if}
             {#each r.cards as c (c.id)}
-              <li class="item stack">
-                <div class="spread">
-                  <strong class="with-logo"
-                    ><Logo name={c.name} color={c.color} brand={c.brand} />{c.name}{c.brand
-                      ? ` · ${c.brand}`
-                      : ''}</strong
-                  >
-                  <span class="muted small">fecha dia {c.closingDay} · vence dia {c.dueDay} · limite {formatBRL(c.limitCents)}</span>
-                </div>
+              <div class="card-row card-row-stack">
+                <div class="card-main"><Logo name={c.name} color={c.color} brand={c.brand} /><div><strong>{c.name}</strong><span>{c.brand || 'Cartão'} · Fecha dia {c.closingDay} · Vence dia {c.dueDay}</span></div></div>
+                <div class="row-value"><strong>{formatBRL(c.limitCents)}</strong><span>limite total</span></div>
+                <div class="progress indigo"><span style="width:0%"></span></div>
+                <div class="budget-meta"><span>Conta de pagamento: {c.paymentAccountId ? nameOf(r.accounts, c.paymentAccountId) : 'não definida'}</span><div class="actions wrap"><button type="button" class="button ghost small" onclick={() => editCard(c)}>Editar</button><button type="button" class="button ghost small danger" onclick={() => remove(c.name, () => api.cards.remove(c.id))}>Excluir</button></div></div>
                 <AliasEditor {api} {aliases} entityType="card" entityId={c.id} onchange={load} />
-                <div class="actions wrap">
-                  <button type="button" class="button ghost small" onclick={() => editCard(c)}>Editar</button>
-                  <button type="button" class="button ghost small danger" onclick={() => remove(c.name, () => api.cards.remove(c.id))}>Excluir</button>
-                </div>
-              </li>
+              </div>
             {/each}
-          </ul>
-        </article>
+            </div>
+          </section>
+        </div>
       {:else if tab === 'categories'}
-        <article class="card section">
-          <h2>{cat.id ? 'Editar categoria' : 'Nova categoria'}</h2>
-          <form class="form" onsubmit={saveCategory}>
+        <div class="grid two-column" style="margin-bottom:24px">
+          <section class="card section">
+            <div class="section-heading"><div><h2>{cat.id ? 'Editar categoria' : 'Nova categoria'}</h2><p>Organize categorias e subcategorias</p></div></div>
+            <form class="form" onsubmit={saveCategory}>
             <label class="field"><span>Nome</span><input bind:value={cat.name} required maxlength="80" /></label>
             <div class="row">
               <label class="field">
@@ -286,44 +277,33 @@
               </label>
             </div>
             {#if formError}<p class="error-text" role="alert">{formError}</p>{/if}
-            <div class="actions">
+            <div class="section-actions">
               {#if cat.id}<button type="button" class="button ghost" onclick={resetForms}>Cancelar</button>{/if}
-              <button type="submit" class="button primary">Salvar</button>
+              <button type="submit" class="button primary small">Salvar categoria</button>
             </div>
-          </form>
-        </article>
-        <article class="card section">
-          <h2>Categorias</h2>
-          {#if r.categories.length === 0}<p class="muted">Nenhuma categoria.</p>{/if}
-          <ul class="list">
+            </form>
+          </section>
+          <section class="card section">
+            <div class="section-heading"><div><h2>Categorias e subcategorias</h2><p>Estrutura usada nos relatórios</p></div></div>
+          <div class="category-tree">
+          {#if r.categories.length === 0}<div class="empty">Nenhuma categoria cadastrada.</div>{/if}
             {#each r.categories.filter((c) => !c.parentId) as c (c.id)}
-              <li class="item stack">
-                <div class="spread">
-                  <strong>{c.name}</strong>
-                  <span class="muted small">{c.kind === 'income' ? 'Receita' : 'Despesa'}</span>
-                </div>
-                {#each r.categories.filter((s) => s.parentId === c.id) as s (s.id)}
-                  <div class="spread sub">
-                    <span>› {s.name}</span>
-                    <span>
-                      <button type="button" class="button ghost small" onclick={() => editCategory(s)}>Editar <span class="sr-only">{s.name}</span></button>
-                      <button type="button" class="button ghost small danger" onclick={() => remove(s.name, () => api.categories.remove(s.id))}>Excluir <span class="sr-only">{s.name}</span></button>
-                    </span>
-                  </div>
-                {/each}
+              <div class="category-tree-item">
+                <div class="category-row"><strong>{c.name}</strong><span class="category-count">{c.kind === 'income' ? 'Receita' : 'Despesa'}</span><span class="actions"><button type="button" class="button ghost small" onclick={() => editCategory(c)}>Editar</button><button type="button" class="button ghost small danger" onclick={() => remove(c.name, () => api.categories.remove(c.id))}>Excluir</button></span></div>
                 <AliasEditor {api} {aliases} entityType="category" entityId={c.id} onchange={load} />
-                <div class="actions wrap">
-                  <button type="button" class="button ghost small" onclick={() => editCategory(c)}>Editar <span class="sr-only">{c.name}</span></button>
-                  <button type="button" class="button ghost small danger" onclick={() => remove(c.name, () => api.categories.remove(c.id))}>Excluir <span class="sr-only">{c.name}</span></button>
-                </div>
-              </li>
+                {#each r.categories.filter((s) => s.parentId === c.id) as s (s.id)}
+                  <div class="category-row category-child"><span>› {s.name}</span><span class="category-count">Subcategoria</span><span class="actions"><button type="button" class="button ghost small" onclick={() => editCategory(s)}>Editar</button><button type="button" class="button ghost small danger" onclick={() => remove(s.name, () => api.categories.remove(s.id))}>Excluir</button></span></div>
+                {/each}
+              </div>
             {/each}
-          </ul>
-        </article>
+          </div>
+          </section>
+        </div>
       {:else}
-        <article class="card section">
-          <h2>{person.id ? 'Editar pessoa' : 'Nova pessoa'}</h2>
-          <form class="form" onsubmit={savePerson}>
+        <div class="grid two-column" style="margin-bottom:24px">
+          <section class="card section">
+            <div class="section-heading"><div><h2>{person.id ? 'Editar pessoa' : 'Nova pessoa'}</h2><p>Organize divisões e cobranças</p></div></div>
+            <form class="form" onsubmit={savePerson}>
             <label class="field"><span>Nome</span><input bind:value={person.name} required maxlength="80" /></label>
             <div class="row">
               <label class="field"><span>Chave Pix</span><input bind:value={person.pixKey} maxlength="140" /></label>
@@ -336,23 +316,17 @@
               </label>
             </div>
             {#if formError}<p class="error-text" role="alert">{formError}</p>{/if}
-            <div class="actions">
+            <div class="section-actions">
               {#if person.id}<button type="button" class="button ghost" onclick={resetForms}>Cancelar</button>{/if}
-              <button type="submit" class="button primary">Salvar</button>
+              <button type="submit" class="button primary small">Salvar pessoa</button>
             </div>
-          </form>
-        </article>
-        <article class="card section">
-          <h2>Pessoas</h2>
-          <ul class="list">
+            </form>
+          </section>
+          <section class="card section">
+            <div class="section-heading"><div><h2>Pessoas</h2><p>Participantes das despesas compartilhadas</p></div></div>
+          <div class="account-list">
             {#each r.people as p (p.id)}
-              <li class="item stack">
-                <div class="spread">
-                  <strong>{p.isSelf ? `${p.name} (eu)` : p.name}</strong>
-                  <span class="muted small">
-                    {p.pixKey ? `Pix ${p.pixKey}` : 'sem Pix'}{p.defaultCardId ? ` · ${nameOf(r.cards, p.defaultCardId)}` : ''}
-                  </span>
-                </div>
+              <div class="account-row"><div class="account-main"><Logo name={p.name} color="var(--indigo)" /><div><strong>{p.isSelf ? `${p.name} (eu)` : p.name}</strong><span>{p.pixKey ? `Pix ${p.pixKey}` : 'sem Pix'}{p.defaultCardId ? ` · ${nameOf(r.cards, p.defaultCardId)}` : ''}</span></div></div>
                 <AliasEditor {api} {aliases} entityType="person" entityId={p.id} onchange={load} />
                 <div class="actions wrap">
                   <button type="button" class="button ghost small" onclick={() => editPerson(p)}>Editar</button>
@@ -360,10 +334,11 @@
                     <button type="button" class="button ghost small danger" onclick={() => remove(p.name, () => api.people.remove(p.id))}>Excluir</button>
                   {/if}
                 </div>
-              </li>
+              </div>
             {/each}
-          </ul>
-        </article>
+          </div>
+          </section>
+        </div>
       {/if}
     </div>
   {/if}

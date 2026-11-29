@@ -30,6 +30,7 @@
 <dialog
   bind:this={dialog}
   class="modal-host"
+  aria-modal="true"
   aria-labelledby={titleId}
   oncancel={(e) => {
     e.preventDefault();

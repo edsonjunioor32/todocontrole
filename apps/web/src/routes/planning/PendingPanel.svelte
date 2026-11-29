@@ -72,14 +72,15 @@
 </script>
 
 <article class="card section" aria-labelledby="pending-title">
-  <h2 id="pending-title">Pendentes estimados</h2>
-  <p class="muted small">Lançamentos previstos (ex.: de recorrências) aguardando o valor real.</p>
+  <div class="section-heading">
+    <div><h2 id="pending-title">Pendentes estimados</h2><p>Lançamentos previstos aguardando o valor real.</p></div>
+  </div>
   {#if msg}<p class="ok-text" role="status">{msg}</p>{/if}
   <Status {loading} {error} empty={items.length === 0} emptyText="Nenhum pendente neste e no próximo mês." onretry={load} />
   {#if !loading && !error && items.length > 0}
-    <ul class="list">
+    <ul class="account-list">
       {#each items as t (t.id)}
-        <li class="item stack">
+        <li class="account-row stack">
           <div class="spread">
             <span class="with-logo">
               <Logo name={origin(t)} size={38} />

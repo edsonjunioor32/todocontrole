@@ -61,6 +61,8 @@
   const others = $derived(refs?.people.filter((p) => !p.isSelf) ?? []);
   const owed = $derived(owedByPerson(receivables));
   const mine = $derived(receivables.filter((r) => r.personId === personId));
+  const totalDue = $derived(mine.reduce((sum, r) => sum + r.amountCents, 0));
+  const totalReceived = $derived(mine.reduce((sum, r) => sum + r.receivedCents, 0));
   const statement = $derived(
     txs
       .flatMap((t) =>
@@ -154,9 +156,29 @@
     {#if msg}<p class="ok-text" role="status">{msg}</p>{/if}
     {#if actionError}<p class="error-text" role="alert">{actionError}</p>{/if}
 
-    <div class="grid auto-grid">
+    <div class="grid summary-grid three-column">
+      <article class="card summary-card net-balance">
+        <span class="label">Pessoa selecionada</span>
+        <div class="value accent">{others.find((p) => p.id === personId)?.name ?? '—'}</div>
+        <div class="helper">acompanhamento individual</div>
+      </article>
+      <article class="card summary-card expense">
+        <span class="label">Total a receber</span>
+        <div class="value negative">{formatBRL(totalDue)}</div>
+        <div class="helper">faturas e divisões registradas</div>
+      </article>
+      <article class="card summary-card income">
+        <span class="label">Total recebido</span>
+        <div class="value positive">{formatBRL(totalReceived)}</div>
+        <div class="helper">valores já conciliados</div>
+      </article>
+    </div>
+
+    <div class="grid two-column">
       <article class="card section">
-        <h2>Recebíveis</h2>
+        <div class="section-heading">
+          <div><h2>Recebíveis</h2><p>Valores pendentes de acerto</p></div>
+        </div>
         {#if mine.length === 0}
           <p class="muted">Nenhum recebível. Eles são gerados ao fechar uma fatura.</p>
         {:else}
@@ -222,7 +244,9 @@
       </article>
 
       <article class="card section">
-        <h2>Extrato</h2>
+        <div class="section-heading">
+          <div><h2>Extrato</h2><p>Movimentos atribuídos a esta pessoa</p></div>
+        </div>
         {#if statement.length === 0}
           <p class="muted">Sem lançamentos divididos com esta pessoa.</p>
         {:else}

@@ -102,17 +102,17 @@
       </button>
       <button
         type="button"
-        class="card summary-card expense clickable-analytical"
+        class="card summary-card income clickable-analytical"
         aria-label="Ver lançamentos dos meus gastos: {formatBRL(s.selfSpendCents)}"
         onclick={() => open(`Meus gastos em ${formatMonth(s.month)}`, 'person', self.id)}
       >
         <span class="summary-card-header">
-          <span class="label">Meus Gastos</span>
-          <span class="summary-card-badge tone-red"><Icon name="expense-burn" size={18} /></span>
+          <span class="label">Entradas e Recebíveis</span>
+          <span class="summary-card-badge tone-teal"><Icon name="income-surge" size={18} /></span>
         </span>
-        <span class="value negative">{formatBRL(s.selfSpendCents)}</span>
+        <span class="value positive">{formatBRL(dueTotal)}</span>
         <span class="helper helper-row">
-          <span><Icon name="expense" size={13} /> Só a minha parte</span>
+          <span><Icon name="income" size={13} /> Valores a receber</span>
           <span class="analytical-hint">Ver analítico ↗</span>
         </span>
       </button>
@@ -129,38 +129,37 @@
       </div>
       <button
         type="button"
-        class="card summary-card income clickable-analytical"
-        onclick={() =>
-          open(`Lançamentos de ${formatMonth(s.nextMonth.month)}`, 'month', s.nextMonth.month, s.nextMonth.month)}
+        class="card summary-card expense clickable-analytical"
+        onclick={() => open(`Meus gastos em ${formatMonth(s.month)}`, 'person', self.id)}
       >
         <span class="summary-card-header">
-          <span class="label">Próximo Mês</span>
-          <span class="summary-card-badge tone-teal"><Icon name="balance-scale" size={18} /></span>
+          <span class="label">Despesas do Mês</span>
+          <span class="summary-card-badge tone-red"><Icon name="expense-burn" size={18} /></span>
         </span>
-        <span class="value">{formatBRL(s.nextMonth.totalCents)}</span>
+        <span class="value negative">{formatBRL(s.selfSpendCents)}</span>
         <span class="helper helper-row">
-          <span>Total a pagar em {formatMonth(s.nextMonth.month)}</span>
+          <span><Icon name="expense" size={13} /> Só a minha parte</span>
           <span class="analytical-hint">Ver analítico ↗</span>
         </span>
       </button>
     </div>
 
     <div class="grid alert-grid">
-      <div class="alert-card">
+      <div class="alert-card clickable-analytical">
         <span class="alert-icon red"><Icon name="pending-alert" size={24} /></span>
         <div>
           <strong>{formatBRL(dueTotal)}</strong>
           <span>A receber de outras pessoas</span>
         </div>
       </div>
-      <div class="alert-card">
+      <div class="alert-card clickable-analytical">
         <span class="alert-icon teal"><Icon name="bill-alert" size={24} /></span>
         <div>
           <strong>{formatBRL(s.nextMonth.ownerCents)}</strong>
           <span>Minha parte no próximo mês</span>
         </div>
       </div>
-      <div class="alert-card">
+      <div class="alert-card clickable-analytical">
         <span class="alert-icon yellow"><Icon name="card-alert" size={24} /></span>
         <div>
           <strong>{s.openInvoices.length} {s.openInvoices.length === 1 ? 'fatura aberta' : 'faturas abertas'}</strong>
@@ -174,7 +173,7 @@
         <div class="section-heading">
           <div>
             <h2 id="home-accounts">Contas e Saldos</h2>
-            <p>Toque em uma conta para ver os lançamentos</p>
+          <p>Patrimônio distribuído por instituição</p>
           </div>
           <a class="button small outline" href="#/registry">Ver todas <Icon name="arrow-right" size={13} /></a>
         </div>
@@ -208,7 +207,7 @@
         <div class="section-heading">
           <div>
             <h2 id="home-invoices">Faturas Abertas</h2>
-            <p>Total, minha parte e terceiros por cartão</p>
+          <p>Faturas e utilização do limite</p>
           </div>
           <a class="button small outline" href="#/invoices">Gerenciar <Icon name="arrow-right" size={13} /></a>
         </div>

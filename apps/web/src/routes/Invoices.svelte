@@ -164,26 +164,17 @@
   <div class="content">
 
   {#if refs && refs.cards.length > 0}
-    <div class="filters">
-      <label class="field">
-        <span>Cartão</span>
-        <select bind:value={cardId}>
-          {#each refs.cards as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
-        </select>
-      </label>
-      <label class="field">
-        <span>Fatura</span>
-        <select bind:value={selectedId} disabled={list.length === 0}>
-          {#each list as i (i.invoice.id)}
-            <option value={i.invoice.id}
-              >{formatMonth(i.invoice.referenceMonth)} · {INVOICE_STATUS_LABEL[i.status]} · {formatBRL(
-                i.totalCents,
-              )}</option
-            >
-          {/each}
-        </select>
-      </label>
-    </div>
+    <section class="card invoice-intro">
+      <div>
+        <div class="eyebrow">Visão de faturas</div>
+        <h2>Escolha o cartão e acompanhe o ciclo</h2>
+        <p>Compras, parcelas, pagamentos e valores de terceiros permanecem organizados pelo mês de vencimento.</p>
+      </div>
+      <div class="section-actions">
+        <label class="field filter-field"><span>Cartão</span><select bind:value={cardId}>{#each refs.cards as c (c.id)}<option value={c.id}>{c.name}</option>{/each}</select></label>
+        <label class="field filter-field"><span>Fatura</span><select bind:value={selectedId} disabled={list.length === 0}>{#each list as i (i.invoice.id)}<option value={i.invoice.id}>{formatMonth(i.invoice.referenceMonth)} · {INVOICE_STATUS_LABEL[i.status]} · {formatBRL(i.totalCents)}</option>{/each}</select></label>
+      </div>
+    </section>
   {/if}
 
   <Status
@@ -205,7 +196,7 @@
     {#if detail && !detailLoading}
       {@const d = detail}
       {@const card = r.cards.find((c) => c.id === d.invoice.cardId)}
-      <div class="grid auto-grid">
+      <div class="invoice-grid">
         <article class="card section invoice-card">
           <div class="section-heading">
             <div class="card-main">
@@ -241,7 +232,7 @@
         </article>
 
         <article class="card section">
-          <h2>Por pessoa</h2>
+          <div class="section-heading"><div><h2>Por pessoa</h2><p>Minha parte e valores compartilhados</p></div></div>
           <ul class="plain">
             {#each d.byPerson as p (p.personId)}
               <li>
@@ -268,7 +259,7 @@
         </article>
 
         <article class="card section">
-          <h2>Ajustar datas</h2>
+          <div class="section-heading"><div><h2>Ajustar datas</h2><p>Altere fechamento e vencimento desta fatura</p></div></div>
           <form class="form" onsubmit={adjust}>
             <div class="row">
               <label class="field"
@@ -283,7 +274,7 @@
         </article>
 
         <article class="card section">
-          <h2>Registrar pagamento</h2>
+          <div class="section-heading"><div><h2>Registrar pagamento</h2><p>Baixe a fatura pela conta selecionada</p></div></div>
           <form class="form" onsubmit={pay}>
             <label class="field">
               <span>Valor (R$)</span>
@@ -311,7 +302,7 @@
         </article>
       </div>
 
-      <section class="card section invoice-card">
+      <section class="card section invoice-card invoice-transactions">
         <div class="invoice-list-heading">
           <strong>Lançamentos desta fatura</strong>
           <span>{d.items.length} {d.items.length === 1 ? 'compra' : 'compras'}</span>

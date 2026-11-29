@@ -80,7 +80,9 @@
 </script>
 
 <article class="card section" aria-labelledby="stmt-title">
-  <h2 id="stmt-title">Importar extrato (OFX/QFX/CSV)</h2>
+  <div class="section-heading">
+    <div><h2 id="stmt-title">Importar extrato</h2><p>Leia arquivos OFX, QFX ou CSV e revise antes de importar.</p></div>
+  </div>
   <form class="form" onsubmit={runPreview}>
     <label class="field">
       <span>Arquivo do extrato</span>

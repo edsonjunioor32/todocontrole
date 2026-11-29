@@ -9,10 +9,12 @@
   var searchTerm = '';
   var modal = null;
   var quickMenu = false;
+  var mobileMenuOpen = false;
   var importRows = [];
   var toastTimer = null;
   var telegramSyncing = false;
-  var TELEGRAM_API_DEFAULT = 'https://todo-controle-telegram-backend.gptparatres25.chatgpt.site';
+  var TELEGRAM_API_DEFAULT = 'https://todo-controle-telegram.edsonjunioor32.workers.dev';
+  var THIRD_PARTY_CATEGORY_ID = 'cat-third-party';
   var theme = localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark';
   var monthNames = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
   var colors = ['#6366f1', '#10b981', '#06b6d4', '#f59e0b', '#f43f5e', '#8b5cf6'];  /* ==========================================================================
@@ -203,7 +205,8 @@
         { id: 'cat-transport', name: 'Transporte & Mobilidade', parentId: '', color: '#f59e0b' },
         { id: 'cat-leisure', name: 'Lazer & Entretenimento', parentId: '', color: '#f43f5e' },
         { id: 'cat-health', name: 'Saúde & Bem-estar', parentId: '', color: '#8b5cf6' },
-        { id: 'cat-salary', name: 'Rendimentos & Salário', parentId: '', color: '#10b981' }
+        { id: 'cat-salary', name: 'Rendimentos & Salário', parentId: '', color: '#10b981' },
+        { id: THIRD_PARTY_CATEGORY_ID, name: 'Despesas de terceiros', parentId: '', color: '#94a3b8', excludeFromPersonalTotals: true, system: true }
       ],
       budgets: [
         { id: 'b-1', month: month, categoryId: 'cat-food', amount: 1400 },
@@ -303,7 +306,11 @@
   var reportCardFilter = 'all';
   var reportCategoryFilter = 'all';
   function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
-  if (state.telegram.apiUrl === 'https://todo-controle.gptparatres25.chatgpt.site') {
+  if (!state.categories.some(function (category) { return category.id === THIRD_PARTY_CATEGORY_ID; })) {
+    state.categories.push({ id: THIRD_PARTY_CATEGORY_ID, name: 'Despesas de terceiros', parentId: '', color: '#94a3b8', excludeFromPersonalTotals: true, system: true });
+    save();
+  }
+  if (state.telegram.apiUrl === 'https://todo-controle.gptparatres25.chatgpt.site' || state.telegram.apiUrl === 'https://todo-controle-telegram-backend.gptparatres25.chatgpt.site') {
     state.telegram.apiUrl = TELEGRAM_API_DEFAULT;
     save();
   }
@@ -330,26 +337,45 @@
     }) || null;
   }
 
-  function mapTelegramTransaction(remote) {
+  function splitInstallmentAmount(total, installments, index) {
+    var cents = Math.round(Number(total || 0) * 100);
+    var count = Math.max(1, Number(installments || 1));
+    var base = Math.floor(cents / count);
+    var remainder = cents - base * count;
+    return (base + (index < remainder ? 1 : 0)) / 100;
+  }
+
+  function mapTelegramTransactions(remote) {
     var card = matchNamedItem(state.cards, remote.cardName);
     var account = matchNamedItem(state.accounts, remote.accountName);
     var category = matchNamedItem(state.categories, remote.categoryName);
-    var isCard = remote.type === 'expense' && Boolean(remote.cardName || remote.isCard);
-    return {
-      id: uid('tx'),
-      sourceId: remote.externalId || remote.id || '',
-      date: remote.date || todayISO(),
-      description: remote.description || 'Lançamento via Telegram',
-      type: remote.type === 'income' ? 'income' : 'expense',
-      amount: Number(remote.amount || 0),
-      accountId: isCard ? '' : account ? account.id : (state.accounts[0] && state.accounts[0].id),
-      cardId: isCard ? (card ? card.id : '') : '',
-      billingMonth: isCard ? (remote.billingMonth || String(remote.date || todayISO()).slice(0, 7)) : '',
-      categoryId: category ? category.id : '',
-      status: 'paid',
-      tags: ['telegram', 'telegram-sync'],
-      note: 'Sincronizado a partir de uma mensagem do Telegram' + (remote.cardName && !card ? ' · Cartão informado: ' + remote.cardName : '')
-    };
+    var isCard = remote.type === 'expense' && Boolean(remote.cardName || remote.isCard || remote.installments > 1);
+    var installments = isCard ? Math.min(60, Math.max(1, Number(remote.installments || 1))) : 1;
+    var sourceId = remote.externalId || remote.id || '';
+    var purchaseDate = remote.date || todayISO();
+    var invoiceMonth = isCard ? (remote.billingMonth || String(purchaseDate).slice(0, 7)) : '';
+    var result = [];
+    for (var index = 0; index < installments; index += 1) {
+      result.push({
+        id: uid('tx'),
+        sourceId: sourceId + (installments > 1 ? ':installment-' + (index + 1) : ''),
+        date: addMonths(purchaseDate, index),
+        description: remote.description || 'Lançamento via Telegram',
+        type: remote.type === 'income' ? 'income' : 'expense',
+        amount: splitInstallmentAmount(remote.amount, installments, index),
+        originalAmount: Number(remote.amount || 0),
+        accountId: isCard ? '' : account ? account.id : (state.accounts[0] && state.accounts[0].id),
+        cardId: isCard ? (card ? card.id : (state.cards[0] && state.cards[0].id) || '') : '',
+        billingMonth: isCard ? addMonths(invoiceMonth + '-01', index).slice(0, 7) : '',
+        categoryId: category ? category.id : '',
+        installmentNumber: installments > 1 ? index + 1 : 0,
+        installments: installments,
+        status: 'paid',
+        tags: ['telegram', 'telegram-sync'],
+        note: 'Sincronizado a partir de uma mensagem do Telegram' + (installments > 1 ? ' · Compra parcelada em ' + installments + ' vezes' : '') + (remote.cardName && !card ? ' · Cartão informado: ' + remote.cardName : '')
+      });
+    }
+    return result;
   }
 
   function updateTelegramStatus(silent) {
@@ -370,20 +396,43 @@
   function syncTelegram(silent) {
     if (telegramSyncing || !state.telegram.pairToken || state.telegram.status !== 'linked') return Promise.resolve();
     telegramSyncing = true;
-    var cursor = encodeURIComponent(String(state.telegram.lastSyncCursor || 0));
+    var lastSyncCursor = Number(state.telegram.lastSyncCursor || 0);
+    var syncAfter = state.telegram.installmentRepairDone ? lastSyncCursor : Math.max(0, lastSyncCursor - 100);
+    var cursor = encodeURIComponent(String(syncAfter));
     return telegramRequest('/api/telegram/sync?after=' + cursor).then(function (payload) {
       var imported = 0;
+      var updated = 0;
       (payload.transactions || []).forEach(function (remote) {
-        var sourceId = remote.externalId || remote.id;
-        if (!sourceId || state.transactions.some(function (item) { return item.sourceId === sourceId; })) return;
-        var transaction = mapTelegramTransaction(remote);
-        if (!transaction.amount) return;
-        state.transactions.push(transaction);
-        imported += 1;
+        var transactions = mapTelegramTransactions(remote);
+        var remoteSourceId = String(remote.externalId || remote.id || '');
+        var legacyTransaction = state.transactions.find(function (item) {
+          return item.sourceId === remoteSourceId && ((item.tags || []).indexOf('telegram') >= 0 || String(item.note || '').toLowerCase().indexOf('telegram') >= 0);
+        });
+        if (transactions.length > 1 && legacyTransaction) {
+          state.transactions = state.transactions.filter(function (item) { return item !== legacyTransaction; });
+        }
+        transactions.forEach(function (transaction) {
+          if (!transaction.sourceId) return;
+          if (!transaction.amount) return;
+          var existingIndex = state.transactions.findIndex(function (item) { return item.sourceId === transaction.sourceId; });
+          if (existingIndex >= 0) {
+            var existing = state.transactions[existingIndex];
+            var isTelegramOrigin = (existing.tags || []).indexOf('telegram') >= 0 || String(existing.note || '').toLowerCase().indexOf('telegram') >= 0;
+            if (isTelegramOrigin) {
+              var existingId = existing.id;
+              state.transactions[existingIndex] = Object.assign({}, existing, transaction, { id: existingId });
+              updated += 1;
+            }
+            return;
+          }
+          state.transactions.push(transaction);
+          imported += 1;
+        });
       });
       state.telegram.lastSyncCursor = Number(payload.cursor || state.telegram.lastSyncCursor || 0);
+      state.telegram.installmentRepairDone = true;
       save();
-      if (imported) { render(); showToast(imported + (imported === 1 ? ' lançamento sincronizado.' : ' lançamentos sincronizados.')); }
+      if (imported || updated) { render(); showToast((imported + updated) + (imported + updated === 1 ? ' lançamento sincronizado.' : ' lançamentos sincronizados.')); }
       else if (!silent) showToast('Nenhum lançamento novo no Telegram.');
     }).catch(function (error) {
       if (!silent) showToast(error.message);
@@ -444,6 +493,12 @@
   function accountById(id) { return state.accounts.find(function (item) { return item.id === id; }); }
   function cardById(id) { return state.cards.find(function (item) { return item.id === id; }); }
   function monthTransactions(month) { return state.transactions.filter(function (item) { return String(item.date || '').slice(0, 7) === month; }); }
+  function isExcludedFromPersonalTotals(transaction) {
+    if (!transaction || transaction.type !== 'expense' || !transaction.cardId) return false;
+    var category = categoryById(transaction.categoryId);
+    return Boolean(transaction.excludedFromPersonalTotals || category && category.excludeFromPersonalTotals);
+  }
+  function isPersonalExpense(transaction) { return transaction.type === 'expense' && !isExcludedFromPersonalTotals(transaction); }
 
   function displayCategory(transaction) {
     if (transaction.categoryId) {
@@ -455,7 +510,7 @@
 
   function categoryExpense(month, categoryId) {
     return monthTransactions(month).reduce(function (total, item) {
-      if (item.type === 'expense' && item.categoryId === categoryId) {
+      if (isPersonalExpense(item) && item.categoryId === categoryId) {
         return total + Number(item.amount || 0);
       }
       return total;
@@ -489,10 +544,10 @@
   function summary(month) {
     var transactions = monthTransactions(month);
     var income = transactions.filter(function (item) { return item.type === 'income'; }).reduce(function (sum, item) { return sum + Number(item.amount || 0); }, 0);
-    var expense = transactions.filter(function (item) { return item.type === 'expense'; }).reduce(function (sum, item) { return sum + Number(item.amount || 0); }, 0);
+    var expense = transactions.filter(isPersonalExpense).reduce(function (sum, item) { return sum + Number(item.amount || 0); }, 0);
     var planned = state.budgets.filter(function (item) { return item.month === month; }).reduce(function (sum, item) { return sum + Number(item.amount || 0); }, 0);
     var balance = state.accounts.reduce(function (sum, account) { return sum + accountBalance(account.id); }, 0);
-    var pending = transactions.filter(function (item) { return item.status === 'pending'; }).reduce(function (sum, item) { return sum + Number(item.amount || 0); }, 0);
+    var pending = transactions.filter(function (item) { return item.status === 'pending' && (!item.cardId || !isExcludedFromPersonalTotals(item)); }).reduce(function (sum, item) { return sum + Number(item.amount || 0); }, 0);
     var openBills = state.bills.filter(function (item) { return String(item.dueDate || '').slice(0, 7) === month && item.status === 'open'; }).reduce(function (sum, item) { return sum + Number(item.amount || 0); }, 0);
     return { income: income, expense: expense, planned: planned, balance: balance, monthly: income - expense, pending: pending, openBills: openBills, transactions: transactions };
   }
@@ -503,6 +558,7 @@
       ['transactions', 'transactions', 'Transações'],
       ['planning', 'planning', 'Planejamento'],
       ['accounts', 'accounts', 'Contas e Cartões'],
+      ['invoices', 'credit-card', 'Faturas'],
       ['reports', 'reports', 'Relatórios'],
       ['telegram', 'reports', 'Telegram'],
       ['openfinance', 'openfinance', 'Open Finance'],
@@ -550,13 +606,31 @@
 
   function renderMobileNav() {
     var items = navItems().slice(0, 5);
-    return '<nav class="mobile-nav">' + items.map(function (item) {
+    var extraItems = navItems().slice(5);
+    var extraActive = extraItems.some(function (item) { return activeView === item[0]; });
+    return (mobileMenuOpen ? '<button class="mobile-more-backdrop" data-action="toggle-mobile-more" aria-label="Fechar menu de outras áreas"></button>' : '') +
+      '<div class="mobile-more-menu' + (mobileMenuOpen ? ' open' : '') + '" aria-hidden="' + (!mobileMenuOpen) + '">' +
+        '<div class="mobile-more-heading"><strong>Outras áreas</strong><span>Acesso completo do aplicativo</span></div>' +
+        '<div class="mobile-more-grid">' + extraItems.map(function (item) {
+          var extraItemActive = activeView === item[0] ? ' active' : '';
+          return '<button class="mobile-more-item' + extraItemActive + '" data-view="' + item[0] + '">' +
+            '<span class="nav-icon">' + svgIcon(item[1], 20) + '</span>' +
+            '<span>' + item[2] + '</span>' +
+          '</button>';
+        }).join('') + '</div>' +
+      '</div>' +
+      '<nav class="mobile-nav">' + items.map(function (item) {
       var active = activeView === item[0] ? ' active' : '';
       return '<button class="' + active + '" data-view="' + item[0] + '">' +
         '<span class="nav-icon">' + svgIcon(item[1], 20) + '</span>' +
         '<span>' + item[2].split(' ')[0] + '</span>' +
       '</button>';
-    }).join('') + '</nav>';
+    }).join('') +
+      '<button class="' + (extraActive ? 'active ' : '') + 'mobile-more-toggle" data-action="toggle-mobile-more" aria-expanded="' + mobileMenuOpen + '" aria-label="Abrir outras áreas">' +
+        '<span class="nav-icon">' + svgIcon('more', 20) + '</span>' +
+        '<span>Mais</span>' +
+      '</button>' +
+      '</nav>';
   }
 
   function monthOptions() {
@@ -650,6 +724,7 @@
           '<div class="transaction-meta">' +
             '<span class="transaction-tag">' + esc(displayCategory(transaction)) + '</span>' +
             (owner ? '<span>· ' + esc(owner.name) + '</span>' : '') +
+            (isExcludedFromPersonalTotals(transaction) ? '<span class="transaction-tag" style="color:var(--amber)">Fora dos totais do titular</span>' : '') +
             (transaction.recurring ? '<span>· Recorrente</span>' : '') +
           '</div>' +
         '</div>' +
@@ -1046,7 +1121,7 @@
                 '<h2>Cartões de Crédito</h2>' +
                 '<p>Faturas e datas de corte</p>' +
               '</div>' +
-              '<button class="button primary small" data-action="open-card">' + svgIcon('plus', 14) + ' Novo Cartão</button>' +
+              '<div class="section-actions"><button class="button small outline" data-view="invoices">Ver Faturas</button><button class="button primary small" data-action="open-card">' + svgIcon('plus', 14) + ' Novo Cartão</button></div>' +
             '</div>' +
             '<div class="card-list">' +
               state.cards.map(function (card) {
@@ -1302,6 +1377,7 @@
     if (activeView === 'transactions') return renderTransactions();
     if (activeView === 'planning') return renderPlanning();
     if (activeView === 'accounts') return renderAccounts();
+    if (activeView === 'invoices') return renderInvoices();
     if (activeView === 'reports') return renderReports();
     if (activeView === 'openfinance') return renderOpenFinance();
     if (activeView === 'more') return renderMore();
@@ -1319,7 +1395,8 @@
 
   function optionAccounts(value) {
     return state.accounts.map(function (account) {
-      return '<option value="' + account.id + '"' + selected(account.id === value) + '>' + esc(account.name) + '</option>';
+      var label = account.institution ? account.institution + ' · ' + account.name : account.name;
+      return '<option value="' + account.id + '"' + selected(account.id === value) + '>' + esc(label) + '</option>';
     }).join('');
   }
 
@@ -1363,7 +1440,7 @@
     };
     var type = modal.typeValue || item.type;
     var transfer = type === 'transfer';
-    var cardExpense = type === 'card-expense' || Boolean(item.cardId);
+    var cardExpense = type === 'card-expense' || (!modal.typeValue && Boolean(item.cardId));
 
     return modalShell(
       existing ? 'Editar Lançamento' : 'Novo Lançamento',
@@ -1911,7 +1988,7 @@
       return;
     }
     if (action === 'open-transaction') { quickMenu = false; openTransaction(target.getAttribute('data-type')); return; }
-    if (action === 'edit-transaction') { openTransaction('expense', target.getAttribute('data-id')); return; }
+    if (action === 'edit-transaction') { var editItem = state.transactions.find(function (item) { return item.id === target.getAttribute('data-id'); }); openTransaction(editItem && editItem.cardId ? 'card-expense' : editItem && editItem.type ? editItem.type : 'expense', target.getAttribute('data-id')); return; }
     if (action === 'delete-transaction') {
       var transactionId = target.getAttribute('data-id');
       if (window.confirm('Deseja excluir este lançamento definitivamente?')) {
@@ -2231,8 +2308,8 @@
   function summaryFromTransactions(transactions) {
     return {
       income: transactions.filter(function (item) { return item.type === 'income'; }).reduce(function (sum, item) { return sum + Number(item.amount || 0); }, 0),
-      expense: transactions.filter(function (item) { return item.type === 'expense'; }).reduce(function (sum, item) { return sum + Number(item.amount || 0); }, 0),
-      pending: transactions.filter(function (item) { return item.status === 'pending'; }).reduce(function (sum, item) { return sum + Number(item.amount || 0); }, 0)
+      expense: transactions.filter(isPersonalExpense).reduce(function (sum, item) { return sum + Number(item.amount || 0); }, 0),
+      pending: transactions.filter(function (item) { return item.status === 'pending' && !isExcludedFromPersonalTotals(item); }).reduce(function (sum, item) { return sum + Number(item.amount || 0); }, 0)
     };
   }
   function reportTransactions() {
@@ -2241,12 +2318,12 @@
     return state.transactions.filter(function (item) {
       var date = String(item.date || '');
       var category = categoryById(item.categoryId);
-      return date >= start && date < end && (reportCardFilter === 'all' || item.cardId === reportCardFilter) && (reportCategoryFilter === 'all' || item.categoryId === reportCategoryFilter || category && category.parentId === reportCategoryFilter);
+      return date >= start && date < end && !isExcludedFromPersonalTotals(item) && (reportCardFilter === 'all' || item.cardId === reportCardFilter) && (reportCategoryFilter === 'all' || item.categoryId === reportCategoryFilter || category && category.parentId === reportCategoryFilter);
     });
   }
   function categorySummaryFromTransactions(transactions) {
     return state.categories.filter(function (category) { return !category.parentId; }).map(function (category) {
-      var amount = transactions.filter(function (item) { var child = categoryById(item.categoryId); return item.type === 'expense' && (item.categoryId === category.id || child && child.parentId === category.id); }).reduce(function (sum, item) { return sum + Number(item.amount || 0); }, 0);
+      var amount = transactions.filter(function (item) { var child = categoryById(item.categoryId); return isPersonalExpense(item) && (item.categoryId === category.id || child && child.parentId === category.id); }).reduce(function (sum, item) { return sum + Number(item.amount || 0); }, 0);
       return { category: category, amount: amount };
     }).filter(function (row) { return row.amount > 0; }).sort(function (a, b) { return b.amount - a.amount; });
   }
@@ -2280,6 +2357,9 @@
     var amountMatch = text.match(/r\$\s*([\d.]+(?:,\d{1,2})?)/i) || text.match(/(?:^|\s)(\d+(?:[.,]\d{1,2})?)(?:\s|$)/);
     var amount = parseMoney(amountMatch ? amountMatch[1] : '0');
     var type = /\b(recebi|receita|salario|entrada|ganhei|venda|deposito)\b/i.test(normalized) ? 'income' : 'expense';
+    var installmentMatch = normalized.match(/\b(\d{1,2})\s*x\b/) || normalized.match(/\b(\d{1,2})\s*(?:parcelas?|vezes)\b/);
+    var installmentContext = /\b(?:parcela(?:s)?|parcelad[oa]|dividid[oa]|dividir)\b/i.test(normalized) || Boolean(installmentMatch);
+    var installments = installmentContext ? Math.min(60, Math.max(1, Number(installmentMatch ? installmentMatch[1] : 1))) : 1;
     var date = todayISO();
     var dateMatch = normalized.match(/\b(?:dia|em)\s+(\d{1,2})[\/-](\d{1,2})(?:[\/-](\d{2,4}))?/);
     if (dateMatch) { var year = dateMatch[3] ? Number(dateMatch[3].length === 2 ? '20' + dateMatch[3] : dateMatch[3]) : Number(todayISO().slice(0, 4)); date = year + '-' + pad(Number(dateMatch[2])) + '-' + pad(Number(dateMatch[1])); }
@@ -2288,11 +2368,26 @@
     var yearMatch = normalized.match(/\b(20\d{2})\b/);
     var billingMonth = monthIndex >= 0 ? (yearMatch ? yearMatch[1] : String(todayISO().slice(0, 4))) + '-' + pad(monthIndex + 1) : date.slice(0, 7);
     var card = state.cards.slice().sort(function (a, b) { return b.name.length - a.name.length; }).find(function (item) { return normalized.indexOf(item.name.toLowerCase()) >= 0; });
-    var cardId = card ? card.id : (/\bcartao\b|\bfatura\b/i.test(normalized) && state.cards[0] ? state.cards[0].id : '');
+    var cardId = card ? card.id : ((/\bcartao\b|\bfatura\b/i.test(normalized) || installmentContext) && state.cards[0] ? state.cards[0].id : '');
     var account = state.accounts.slice().sort(function (a, b) { return b.name.length - a.name.length; }).find(function (item) { return normalized.indexOf(item.name.toLowerCase()) >= 0; });
     var category = state.categories.slice().sort(function (a, b) { return b.name.length - a.name.length; }).find(function (item) { return normalized.indexOf(item.name.toLowerCase()) >= 0; });
-    var description = text.replace(/r\$\s*[\d.]+(?:,\d{1,2})?/ig, '').replace(/(?:^|\s)(?:gastei|paguei|compra|despesa|recebi|receita|ganhei|entrada|venda|deposito)(?=\s|$)/ig, '').replace(/\b(?:dia|em)\s+\d{1,2}[\/-]\d{1,2}(?:[\/-]\d{2,4})?/ig, '').replace(/\b(?:fatura|vencimento|mes|mês)\s+(?:de\s+)?[a-zç]+(?:\s+20\d{2})?/ig, '').replace(/\bcart[aã]o\b/ig, '').replace(/\s+/g, ' ').replace(/^\s*(?:no|na|em|de)\s+/i, '').replace(/[,-]+$/, '').trim();
-    return { amount: amount, type: cardId ? 'expense' : type, date: date, description: description || 'Lançamento via Telegram', accountId: cardId ? '' : account ? account.id : (state.accounts[0] && state.accounts[0].id), cardId: cardId, categoryId: category ? category.id : '', billingMonth: billingMonth };
+    var description = text
+      .replace(/r\$\s*[\d.]+(?:,\d{1,2})?/ig, '')
+      .replace(/(?:^|\s)(?:eu|meu|minha|gastei|paguei|compra|despesa|recebi|receita|ganhei|entrada|venda|deposito)(?=\s|$)/ig, '')
+      .replace(/\b(?:dia|em)\s+\d{1,2}[\/-]\d{1,2}(?:[\/-]\d{2,4})?/ig, '')
+      .replace(/\b(?:fatura|vencimento|mes|mês)\s+(?:de\s+)?[a-zç]+(?:\s+20\d{2})?/ig, '')
+      .replace(/\b(?:em\s+)?\d{1,2}\s*x\b/ig, '')
+      .replace(/\b(?:em\s+)?\d{1,2}\s*(?:parcelas?|vezes)\b/ig, '')
+      .replace(/\b(?:parcela(?:s)?|parcelad[oa]|dividid[oa]|dividir)\b/ig, '')
+      .replace(/(?:^|\s)\d+(?:[.,]\d{1,2})?(?=\s|$)/, '')
+      .replace(/\bcart[aã]o\s+[^,;]+/ig, '')
+      .replace(/\b(?:no|na|num|numa|em|de)\b/ig, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/^\s*(?:no|na|num|numa|em|de)\s+/i, '')
+      .replace(/\s+(?:no|na|num|numa|em|de)\s*$/i, '')
+      .replace(/[,-]+$/, '')
+      .trim();
+    return { amount: amount, type: cardId ? 'expense' : type, date: date, description: description || 'Lançamento via Telegram', accountId: cardId ? '' : account ? account.id : (state.accounts[0] && state.accounts[0].id), cardId: cardId, categoryId: category ? category.id : '', billingMonth: billingMonth, installments: installments, isCard: Boolean(cardId || installmentContext) };
   }
   function exportFilteredCSV() {
     var rows = [['data', 'descricao', 'tipo', 'categoria', 'conta_cartao', 'valor', 'mes_fatura']];
@@ -2323,13 +2418,14 @@
 
   function renderMore() {
     var roots = state.categories.filter(function (category) { return !category.parentId; });
-    return renderTopbar('Configurações & Dados', 'Gerencie seus dados locais, backups e preferências') + '<div class="content"><div class="grid two-column"><section class="card section"><div class="section-heading"><div><h2>Backup e Portabilidade</h2><p>Seus dados permanecem sob o seu total controle</p></div></div><div class="grid" style="gap:12px"><button class="button secondary full" data-action="export-json">Exportar Backup Completo (JSON)</button><button class="button outline full" data-action="open-import">Importar Fatura ou Extrato</button><button class="button danger full" data-action="reset-data">Restaurar Dados Padrão</button></div><div class="callout" style="margin-top:18px">O app salva dados neste dispositivo usando armazenamento local. Exporte um backup antes de trocar de navegador ou computador.</div></section><section class="card section"><div class="section-heading"><div><h2>Integrações</h2><p>Recursos conectados ao seu fluxo</p></div></div><div class="budget-list"><div class="budget-row"><div class="budget-row-top"><strong>Telegram</strong><span class="positive">interface pronta</span></div><div class="budget-meta"><span>Crie lançamentos por mensagens simples</span><button class="button small outline" data-view="telegram">Abrir →</button></div></div><div class="budget-row"><div class="budget-row-top"><strong>Open Finance</strong><span class="status">em preparação</span></div><div class="budget-meta"><span>Importe arquivos sem compartilhar senhas</span></div></div><div class="budget-row"><div class="budget-row-top"><strong>Privacidade</strong><span class="positive">local-first</span></div><div class="budget-meta"><span>Nenhuma senha bancária é solicitada</span></div></div></div></section></div><section class="card section"><div class="section-heading"><div><h2>Categorias e subcategorias</h2><p>Personalize sua organização financeira e os filtros dos relatórios.</p></div><button class="button primary small" data-action="open-category">' + svgIcon('plus', 14) + ' Nova Categoria</button></div><div class="category-tree">' + roots.map(function (root) { var children = state.categories.filter(function (category) { return category.parentId === root.id; }); return '<div class="category-tree-item"><div class="category-row"><span class="legend-dot" style="background:' + esc(root.color || '#6366f1') + '"></span><strong>' + esc(root.name) + '</strong><span class="category-count">' + children.length + ' subcategorias</span></div>' + children.map(function (child) { return '<div class="category-row category-child"><span class="legend-dot" style="background:' + esc(child.color || root.color || '#6366f1') + '"></span><span>' + esc(child.name) + '</span><span class="category-count">subcategoria</span></div>'; }).join('') + '</div>'; }).join('') + '</div></section><section class="card section"><div class="section-heading"><div><h2>Sobre o Todo Controle</h2><p>Uma ferramenta independente inspirada em boas práticas de organização financeira.</p></div><a class="button small outline" href="https://github.com/actualbudget/actual" target="_blank" rel="noreferrer">Ver Actual Budget →</a></div><div class="callout">Esta aplicação não é uma cópia do Mobills, do Fina ou do Actual Budget. Ela combina ideias de organização financeira em uma experiência própria.</div></section></div>';
+    return renderTopbar('Configurações & Dados', 'Gerencie seus dados locais, backups e preferências') + '<div class="content"><section class="card section"><div class="section-heading"><div><h2>Backup e Portabilidade</h2><p>Seus dados permanecem sob o seu total controle</p></div></div><div class="grid" style="gap:12px"><button class="button secondary full" data-action="export-json">Exportar Backup Completo (JSON)</button><button class="button outline full" data-action="open-import">Importar Fatura ou Extrato</button><button class="button danger full" data-action="reset-data">Restaurar Dados Padrão</button></div><div class="callout" style="margin-top:18px">O app salva dados neste dispositivo usando armazenamento local. Exporte um backup antes de trocar de navegador ou computador.</div></section></div>';
   }
 
   function renderView() {
     if (activeView === 'transactions') return renderTransactions();
     if (activeView === 'planning') return renderPlanning();
     if (activeView === 'accounts') return renderAccounts();
+    if (activeView === 'invoices') return renderInvoices();
     if (activeView === 'reports') return renderReports();
     if (activeView === 'telegram') return renderTelegram();
     if (activeView === 'openfinance') return renderOpenFinance();
@@ -2344,13 +2440,13 @@
 
   function renderTransactionModal() {
     var existing = modal.id ? state.transactions.find(function (item) { return item.id === modal.id; }) : null;
-    var item = existing || { type: modal.defaultType || 'expense', amount: '', description: '', date: todayISO(), accountId: state.accounts[0] && state.accounts[0].id, cardId: state.cards[0] && state.cards[0].id, categoryId: state.categories[0] && state.categories[0].id, status: 'paid', installments: 1, recurring: false, tags: [], note: '', billingMonth: state.selectedMonth };
+    var item = existing || { type: modal.defaultType || 'expense', amount: '', description: '', date: todayISO(), accountId: state.accounts[0] && state.accounts[0].id, cardId: '', categoryId: state.categories[0] && state.categories[0].id, status: 'paid', installments: 1, recurring: false, tags: [], note: '', billingMonth: state.selectedMonth, excludedFromPersonalTotals: false };
     var type = modal.typeValue || item.type;
-    var cardExpense = type === 'card-expense' || Boolean(item.cardId);
+    var cardExpense = type === 'card-expense' || (!modal.typeValue && Boolean(item.cardId));
     if (cardExpense && type === 'expense') type = 'card-expense';
     var transfer = type === 'transfer';
     var billingMonth = item.billingMonth || String(item.date || todayISO()).slice(0, 7);
-    return modalShell(existing ? 'Editar Lançamento' : 'Novo Lançamento', 'Informe os dados para registrar o movimento', '<form id="transaction-form" data-id="' + esc(existing ? existing.id : '') + '"><div class="form-grid"><div class="field"><label for="tx-type">Tipo de Operação</label><select id="tx-type" name="type"><option value="expense"' + selected(type === 'expense') + '>Despesa (Conta)</option><option value="income"' + selected(type === 'income') + '>Receita / Entrada</option><option value="card-expense"' + selected(type === 'card-expense') + '>Despesa no Cartão</option><option value="transfer"' + selected(transfer) + '>Transferência entre Contas</option></select></div><div class="field"><label for="tx-amount">Valor (R$)</label><input id="tx-amount" name="amount" inputmode="decimal" placeholder="0,00" value="' + esc(item.amount || '') + '" required /></div><div class="field wide"><label for="tx-description">Descrição do Lançamento</label><input id="tx-description" name="description" placeholder="Ex.: Supermercado, aluguel ou salário" value="' + esc(item.description || '') + '" required /></div><div class="field"><label for="tx-date">Data da compra</label><input id="tx-date" name="date" type="date" value="' + esc(item.date || todayISO()) + '" required /></div>' + (transfer ? '<div class="field"><label for="tx-from">Conta Origem</label><select id="tx-from" name="fromAccountId">' + optionAccounts(item.fromAccountId || item.accountId) + '</select></div><div class="field"><label for="tx-to">Conta Destino</label><select id="tx-to" name="toAccountId">' + optionAccounts(item.toAccountId) + '</select></div>' : cardExpense ? '<div class="field"><label for="tx-card">Cartão</label><select id="tx-card" name="cardId">' + optionCards(item.cardId) + '</select></div><div class="field"><label for="tx-category">Categoria</label><select id="tx-category" name="categoryId">' + optionCategories(item.categoryId) + '</select></div><div class="field"><label for="tx-billing-month">Mês da fatura</label><select id="tx-billing-month" name="billingMonth">' + billingMonthOptions(billingMonth) + '</select><small>Mês em que a cobrança aparecerá na fatura.</small></div>' : '<div class="field"><label for="tx-account">Conta</label><select id="tx-account" name="accountId">' + optionAccounts(item.accountId) + '</select></div><div class="field"><label for="tx-category">Categoria</label><select id="tx-category" name="categoryId">' + optionCategories(item.categoryId) + '</select></div>') + (!transfer ? '<div class="field"><label for="tx-status">Status</label><select id="tx-status" name="status"><option value="paid"' + selected(item.status !== 'pending') + '>Confirmado</option><option value="pending"' + selected(item.status === 'pending') + '>Pendente</option></select></div><div class="field"><label for="tx-installments">Parcelas</label><input id="tx-installments" name="installments" type="number" min="1" max="60" value="' + esc(item.installments || 1) + '" /><small>As parcelas avançam pelo mês da fatura.</small></div><div class="field wide"><label for="tx-tags">Tags</label><input id="tx-tags" name="tags" placeholder="fixa, trabalho, família" value="' + esc((item.tags || []).join(', ')) + '" /></div><div class="field wide"><label for="tx-note">Observação</label><textarea id="tx-note" name="note" placeholder="Anote algo importante">' + esc(item.note || '') + '</textarea></div><label class="check-row wide"><input type="checkbox" name="recurring"' + checked(item.recurring) + ' /> Marcar como recorrente</label>' : '') + '</div></form>', '<button class="button outline" data-action="close-modal">Cancelar</button><button class="button primary" form="transaction-form">Salvar Lançamento</button>');
+    return modalShell(existing ? 'Editar Lançamento' : 'Novo Lançamento', 'Informe os dados para registrar o movimento', '<form id="transaction-form" data-id="' + esc(existing ? existing.id : '') + '"><div class="form-grid"><div class="field"><label for="tx-type">Tipo de Operação</label><select id="tx-type" name="type"><option value="expense"' + selected(type === 'expense') + '>Despesa em Conta</option><option value="income"' + selected(type === 'income') + '>Receita / Entrada</option><option value="card-expense"' + selected(type === 'card-expense') + '>Despesa no Cartão</option><option value="transfer"' + selected(transfer) + '>Transferência entre Contas</option></select></div><div class="field"><label for="tx-amount">Valor (R$)</label><input id="tx-amount" name="amount" inputmode="decimal" placeholder="0,00" value="' + esc(item.amount || '') + '" required /></div><div class="field wide"><label for="tx-description">Descrição do Lançamento</label><input id="tx-description" name="description" placeholder="Ex.: Supermercado, aluguel ou salário" value="' + esc(item.description || '') + '" required /></div><div class="field"><label for="tx-date">Data da compra</label><input id="tx-date" name="date" type="date" value="' + esc(item.date || todayISO()) + '" required /></div>' + (transfer ? '<div class="field"><label for="tx-from">Conta Origem</label><select id="tx-from" name="fromAccountId">' + optionAccounts(item.fromAccountId || item.accountId) + '</select></div><div class="field"><label for="tx-to">Conta Destino</label><select id="tx-to" name="toAccountId">' + optionAccounts(item.toAccountId) + '</select></div>' : cardExpense ? '<div class="field"><label for="tx-card">Cartão</label><select id="tx-card" name="cardId">' + optionCards(item.cardId) + '</select></div><div class="field"><label for="tx-category">Categoria</label><select id="tx-category" name="categoryId">' + optionCategories(item.categoryId) + '</select></div><div class="field"><label for="tx-billing-month">Mês da fatura</label><select id="tx-billing-month" name="billingMonth">' + billingMonthOptions(billingMonth) + '</select><small>Mês em que a cobrança aparecerá na fatura.</small></div><label class="check-row wide"><input type="checkbox" name="excludeFromPersonalTotals"' + checked(Boolean(item.excludedFromPersonalTotals || categoryById(item.categoryId) && categoryById(item.categoryId).excludeFromPersonalTotals)) + ' /> Excluir das despesas do titular (continua na fatura)</label>' : '<div class="field"><label for="tx-account">Banco / Conta</label><select id="tx-account" name="accountId">' + optionAccounts(item.accountId) + '</select></div><div class="field"><label for="tx-category">Categoria</label><select id="tx-category" name="categoryId">' + optionCategories(item.categoryId) + '</select></div>') + (!transfer ? '<div class="field"><label for="tx-status">Status</label><select id="tx-status" name="status"><option value="paid"' + selected(item.status !== 'pending') + '>Confirmado</option><option value="pending"' + selected(item.status === 'pending') + '>Pendente</option></select></div><div class="field"><label for="tx-installments">Parcelas</label><input id="tx-installments" name="installments" type="number" min="1" max="60" value="' + esc(item.installments || 1) + '" /><small>As parcelas avançam pelo mês da fatura.</small></div><div class="field wide"><label for="tx-tags">Tags</label><input id="tx-tags" name="tags" placeholder="fixa, trabalho, família" value="' + esc((item.tags || []).join(', ')) + '" /></div><div class="field wide"><label for="tx-note">Observação</label><textarea id="tx-note" name="note" placeholder="Anote algo importante">' + esc(item.note || '') + '</textarea></div><label class="check-row wide"><input type="checkbox" name="recurring"' + checked(item.recurring) + ' /> Marcar como recorrente</label>' : '') + '</div></form>', '<button class="button outline" data-action="close-modal">Cancelar</button><button class="button primary" form="transaction-form">Salvar Lançamento</button>');
   }
 
   function renderImportModal() {
@@ -2379,13 +2475,25 @@
     var example = target.getAttribute('data-telegram-example');
     if (example) { var input = document.getElementById('telegram-message'); if (input) { input.value = example; input.focus(); } return; }
     var action = target.getAttribute('data-action');
+    if (action === 'toggle-mobile-more') { mobileMenuOpen = !mobileMenuOpen; render(); return; }
     if (action === 'copy-telegram-code') { copyTelegramPairingCode(); return; }
     if (action === 'sync-telegram') { syncTelegram(false); return; }
+    if (action === 'delete-all-transactions') {
+      var transactionCount = state.transactions.length;
+      if (!transactionCount) { showToast('Não há lançamentos para excluir.'); return; }
+      if (window.confirm('Excluir todos os ' + transactionCount + ' lançamentos? Esta ação não pode ser desfeita.')) {
+        state.transactions = [];
+        save();
+        render();
+        showToast('Todos os lançamentos foram excluídos.');
+      }
+      return;
+    }
     if (action === 'open-category') { modal = { type: 'category' }; render(); return; }
     if (action === 'reset-report-filters') { reportStartDate = ''; reportEndDate = ''; reportCardFilter = 'all'; reportCategoryFilter = 'all'; render(); return; }
     if (action === 'export-filtered-csv') { exportFilteredCSV(); return; }
     var view = target.getAttribute('data-view');
-    if (view) { activeCardFilter = 'all'; activeCategoryFilter = 'all'; activeAccountFilter = 'all'; reportStartDate = ''; reportEndDate = ''; reportCardFilter = 'all'; reportCategoryFilter = 'all'; }
+    if (view) { mobileMenuOpen = false; activeCardFilter = 'all'; activeCategoryFilter = 'all'; activeAccountFilter = 'all'; reportStartDate = ''; reportEndDate = ''; reportCardFilter = 'all'; reportCategoryFilter = 'all'; }
     legacyHandleClick(event);
   }
 
@@ -2421,7 +2529,9 @@
       var messageData = formData(form);
       var parsed = parseTelegramMessage(messageData.message);
       if (!parsed.amount) { showToast('Informe um valor, por exemplo: R$ 35,90.'); return; }
-      state.transactions.push({ id: uid('tx'), date: parsed.date, description: parsed.description, type: parsed.type, amount: parsed.amount, accountId: parsed.accountId || '', cardId: parsed.cardId || '', billingMonth: parsed.cardId ? parsed.billingMonth : '', categoryId: parsed.categoryId || '', status: 'paid', tags: ['telegram'], note: 'Criado a partir de uma mensagem do Telegram' });
+      var telegramInstallments = parsed.isCard ? Math.min(60, Math.max(1, Number(parsed.installments || 1))) : 1;
+      var telegramExcluded = Boolean(parsed.cardId && categoryById(parsed.categoryId) && categoryById(parsed.categoryId).excludeFromPersonalTotals);
+      for (var telegramIndex = 0; telegramIndex < telegramInstallments; telegramIndex += 1) state.transactions.push({ id: uid('tx'), date: addMonths(parsed.date, telegramIndex), description: parsed.description, type: parsed.type, amount: splitInstallmentAmount(parsed.amount, telegramInstallments, telegramIndex), originalAmount: parsed.amount, accountId: parsed.isCard ? '' : (parsed.accountId || ''), cardId: parsed.isCard ? (parsed.cardId || (state.cards[0] && state.cards[0].id) || '') : '', billingMonth: parsed.isCard ? addMonths(parsed.billingMonth + '-01', telegramIndex).slice(0, 7) : '', categoryId: parsed.categoryId || '', excludedFromPersonalTotals: telegramExcluded, installmentNumber: telegramInstallments > 1 ? telegramIndex + 1 : 0, installments: telegramInstallments, status: 'paid', tags: ['telegram'], note: 'Criado a partir de uma mensagem do Telegram' + (telegramInstallments > 1 ? ' · Compra parcelada em ' + telegramInstallments + ' vezes' : '') });
       save(); render(); showToast('Lançamento criado a partir do Telegram.'); return;
     }
     if (form.id === 'transaction-form') {
@@ -2436,14 +2546,16 @@
       var installments = Math.max(1, Number(data.installments || 1));
       var purchaseDate = data.date || todayISO();
       var invoiceMonth = inputType === 'card-expense' ? (data.billingMonth || purchaseDate.slice(0, 7)) : '';
-      var base = { description: data.description, amount: amount, date: purchaseDate, status: data.status || 'paid', tags: data.tags ? data.tags.split(',').map(function (tag) { return tag.trim(); }).filter(Boolean) : [], note: data.note || '', recurring: Boolean(data.recurring), billingMonth: invoiceMonth };
+      var category = categoryById(data.categoryId);
+      var excludedFromPersonalTotals = inputType === 'card-expense' && (Boolean(data.excludeFromPersonalTotals) || Boolean(category && category.excludeFromPersonalTotals));
+      var base = { description: data.description, amount: amount, date: purchaseDate, status: data.status || 'paid', tags: data.tags ? data.tags.split(',').map(function (tag) { return tag.trim(); }).filter(Boolean) : [], note: data.note || '', recurring: Boolean(data.recurring), billingMonth: invoiceMonth, excludedFromPersonalTotals: excludedFromPersonalTotals };
       var id = form.getAttribute('data-id');
       if (id) {
         var existing = state.transactions.find(function (item) { return item.id === id; });
-        if (existing) Object.assign(existing, base, type === 'transfer' ? { type: 'transfer', fromAccountId: data.fromAccountId, toAccountId: data.toAccountId, accountId: '', cardId: '', categoryId: '', billingMonth: '' } : { type: type, accountId: inputType === 'card-expense' ? '' : data.accountId || '', cardId: inputType === 'card-expense' ? data.cardId || '' : '', categoryId: data.categoryId || '', fromAccountId: '', toAccountId: '' });
+        if (existing) Object.assign(existing, base, type === 'transfer' ? { type: 'transfer', fromAccountId: data.fromAccountId, toAccountId: data.toAccountId, accountId: '', cardId: '', categoryId: '', billingMonth: '', excludedFromPersonalTotals: false } : { type: type, accountId: inputType === 'card-expense' ? '' : data.accountId || '', cardId: inputType === 'card-expense' ? data.cardId || '' : '', categoryId: data.categoryId || '', excludedFromPersonalTotals: excludedFromPersonalTotals, fromAccountId: '', toAccountId: '' });
         showToast('Lançamento atualizado com sucesso.');
       } else {
-        for (var index = 0; index < installments; index += 1) state.transactions.push(Object.assign({}, base, { id: uid('tx'), type: type, date: addMonths(base.date, index), billingMonth: inputType === 'card-expense' ? addMonths(invoiceMonth + '-01', index).slice(0, 7) : '', installmentNumber: installments > 1 ? index + 1 : 0, installments: installments > 1 ? installments : 0, accountId: inputType === 'card-expense' ? '' : data.accountId || '', cardId: inputType === 'card-expense' ? data.cardId || '' : '', categoryId: data.categoryId || '', fromAccountId: data.fromAccountId || '', toAccountId: data.toAccountId || '' }));
+        for (var index = 0; index < installments; index += 1) state.transactions.push(Object.assign({}, base, { id: uid('tx'), type: type, date: addMonths(base.date, index), billingMonth: inputType === 'card-expense' ? addMonths(invoiceMonth + '-01', index).slice(0, 7) : '', installmentNumber: installments > 1 ? index + 1 : 0, installments: installments > 1 ? installments : 0, accountId: inputType === 'card-expense' ? '' : data.accountId || '', cardId: inputType === 'card-expense' ? data.cardId || '' : '', categoryId: data.categoryId || '', excludedFromPersonalTotals: excludedFromPersonalTotals, fromAccountId: data.fromAccountId || '', toAccountId: data.toAccountId || '' }));
         showToast('Lançamento registrado com sucesso.');
       }
       save(); closeAll(); return;
@@ -2463,6 +2575,57 @@
       save(); closeAll(); showToast(count + ' lançamentos importados com sucesso.'); return;
     }
     legacyHandleSubmit(event);
+  }
+
+  function renderInvoices() {
+    var month = state.selectedMonth;
+    var monthCards = state.cards.map(function (card) {
+      var purchases = state.transactions.filter(function (item) {
+        if (item.cardId !== card.id || item.type !== 'expense') return false;
+        var itemMonth = item.billingMonth || String(item.date || '').slice(0, 7);
+        return itemMonth === month;
+      }).sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); });
+      var bill = cardBill(card.id, month);
+      var payments = state.transactions.filter(function (item) { return item.cardId === card.id && item.type === 'card-payment' && String(item.date || '').slice(0, 7) === month; }).reduce(function (sum, item) { return sum + Number(item.amount || 0); }, 0);
+      var percentage = card.limit ? clamp(Math.max(0, bill) / card.limit * 100, 0, 100) : 0;
+      return '<section class="card section invoice-card">' +
+        '<div class="section-heading"><div><div class="card-main">' + renderCardBadge(card) + '<div><h2>' + esc(card.name) + '</h2><p>' + esc(card.brand || 'Cartão') + ' · Fecha dia ' + esc(card.closingDay || '-') + ' · Vence dia ' + esc(card.dueDay || '-') + '</p></div></div></div><button class="button small secondary" data-action="pay-card" data-id="' + esc(card.id) + '">Pagar fatura</button></div>' +
+        '<div class="invoice-summary"><div><span class="label">Total da fatura</span><strong class="value negative">' + money(bill) + '</strong></div><div><span class="label">Compras</span><strong class="value">' + money(purchases.reduce(function (sum, item) { return sum + Number(item.amount || 0); }, 0)) + '</strong></div><div><span class="label">Pagamentos no mês</span><strong class="value positive">' + money(payments) + '</strong></div></div>' +
+        '<div class="progress ' + (percentage > 85 ? 'red' : 'indigo') + '"><span style="width:' + percentage + '%"></span></div>' +
+        '<div class="budget-meta"><span>Limite: ' + money(card.limit) + ' · ' + Math.round(percentage) + '% utilizado</span><button class="button small outline" data-view="transactions">Ver transações</button></div>' +
+        '<div class="invoice-transactions"><div class="invoice-list-heading"><strong>Lançamentos desta fatura</strong><span>' + purchases.length + (purchases.length === 1 ? ' compra' : ' compras') + '</span></div>' +
+          (purchases.length ? '<div class="transaction-list">' + purchases.map(function (item) { return transactionMarkup(item, true); }).join('') + '</div>' : '<div class="empty">Nenhuma compra lançada para esta fatura.</div>') +
+        '</div>' +
+      '</section>';
+    }).join('');
+    return renderTopbar('Faturas de Cartão', 'Compras organizadas pelo mês em que aparecem na fatura') +
+      '<div class="content"><section class="card section invoice-intro"><div><div class="eyebrow">Visão de faturas</div><h2>' + esc(monthLabel(month)) + '</h2><p>As compras parceladas aparecem aqui distribuídas nos meses definidos. Categorias de terceiros e lançamentos ignorados continuam somando na fatura.</p></div><button class="button small outline" data-view="accounts">Gerenciar cartões</button></section>' +
+      (state.cards.length ? '<div class="invoice-grid">' + monthCards + '</div>' : '<section class="card section"><div class="empty">Cadastre um cartão para acompanhar suas faturas.</div></section>') +
+      '</div>';
+  }
+
+  /* ==========================================================================
+     INIT
+     ========================================================================== */
+  function renderMore() {
+    var roots = state.categories.filter(function (category) { return !category.parentId; });
+    return renderTopbar('Configurações & Dados', 'Gerencie seus dados locais, backups e preferências') +
+      '<div class="content">' +
+        '<div class="grid two-column">' +
+          '<section class="card section"><div class="section-heading"><div><h2>Backup e Portabilidade</h2><p>Seus dados permanecem sob o seu total controle</p></div></div>' +
+            '<div class="grid" style="gap:12px"><button class="button secondary full" data-action="export-json">Exportar Backup Completo (JSON)</button><button class="button outline full" data-action="open-import">Importar Fatura ou Extrato</button><button class="button danger full" data-action="delete-all-transactions">Excluir todos os lançamentos</button><button class="button danger full" data-action="reset-data">Restaurar Dados Padrão</button></div>' +
+            '<div class="callout" style="margin-top:18px">O app salva dados neste dispositivo usando armazenamento local. Exporte um backup antes de trocar de navegador ou computador.</div>' +
+          '</section>' +
+          '<section class="card section"><div class="section-heading"><div><h2>Integrações</h2><p>Recursos conectados ao seu fluxo</p></div></div>' +
+            '<div class="budget-list"><div class="budget-row"><div class="budget-row-top"><strong>Telegram</strong><span class="positive">interface pronta</span></div><div class="budget-meta"><span>Crie lançamentos por mensagens simples</span><button class="button small outline" data-view="telegram">Abrir →</button></div></div>' +
+            '<div class="budget-row"><div class="budget-row-top"><strong>Open Finance</strong><span class="status">em preparação</span></div><div class="budget-meta"><span>Importe arquivos sem compartilhar senhas</span></div></div>' +
+            '<div class="budget-row"><div class="budget-row-top"><strong>Privacidade</strong><span class="positive">local-first</span></div><div class="budget-meta"><span>Nenhuma senha bancária é solicitada</span></div></div></div>' +
+          '</section>' +
+        '</div>' +
+        '<section class="card section"><div class="section-heading"><div><h2>Categorias e subcategorias</h2><p>Personalize sua organização financeira e os filtros dos relatórios.</p></div><button class="button primary small" data-action="open-category">' + svgIcon('plus', 14) + ' Nova Categoria</button></div>' +
+          '<div class="category-tree">' + roots.map(function (root) { var children = state.categories.filter(function (category) { return category.parentId === root.id; }); return '<div class="category-tree-item"><div class="category-row"><span class="legend-dot" style="background:' + esc(root.color || '#6366f1') + '"></span><strong>' + esc(root.name) + '</strong><span class="category-count">' + children.length + ' subcategorias</span></div>' + children.map(function (child) { return '<div class="category-row category-child"><span class="legend-dot" style="background:' + esc(child.color || root.color || '#6366f1') + '"></span><span>' + esc(child.name) + '</span><span class="category-count">subcategoria</span></div>'; }).join('') + '</div>'; }).join('') + '</div>' +
+        '</section>' +
+      '</div>';
   }
 
   /* ==========================================================================

@@ -247,16 +247,27 @@
             </form>
           </section>
           <section class="card section">
-            <div class="section-heading"><div><h2>Cartões de Crédito</h2><p>Limite, fatura e datas importantes</p></div><button type="button" class="button small outline" onclick={() => (tab = 'accounts')}>Ver contas</button></div>
+            <div class="section-heading">
+              <div><h2>Cartões de Crédito</h2><p>Limite, fatura e datas importantes</p></div>
+              <div class="section-actions">
+                <a class="button small outline" href="#/invoices">Ver faturas</a>
+                <button type="button" class="button primary small" onclick={resetForms}><Icon name="plus" size={14} /> Novo cartão</button>
+              </div>
+            </div>
             <div class="card-list">
             {#if r.cards.length === 0}<div class="empty">Nenhum cartão cadastrado.</div>{/if}
             {#each r.cards as c (c.id)}
-              <div class="card-row card-row-stack">
-                <div class="card-main"><Logo name={c.name} color={c.color} brand={c.brand} /><div><strong>{c.name}</strong><span>{c.brand || 'Cartão'} · Fecha dia {c.closingDay} · Vence dia {c.dueDay}</span></div></div>
-                <div class="row-value"><strong>{formatBRL(c.limitCents)}</strong><span>limite total</span></div>
-                <div class="progress indigo"><span style="width:0%"></span></div>
-                <div class="budget-meta"><span>Conta de pagamento: {c.paymentAccountId ? nameOf(r.accounts, c.paymentAccountId) : 'não definida'}</span><div class="actions wrap"><button type="button" class="button ghost small" onclick={() => editCard(c)}>Editar</button><button type="button" class="button ghost small danger" onclick={() => remove(c.name, () => api.cards.remove(c.id))}>Excluir</button></div></div>
-                <AliasEditor {api} {aliases} entityType="card" entityId={c.id} onchange={load} />
+              <div class="card-row credit-card-row">
+                <div class="credit-card-head">
+                  <div class="card-main"><Logo name={c.name} color={c.color} brand={c.brand} /><div><strong>{c.name}</strong><span>{c.brand || 'Cartão'} · Fecha dia {c.closingDay} · Vence dia {c.dueDay}</span></div></div>
+                  <div class="row-value credit-card-limit"><strong>{formatBRL(c.limitCents)}</strong><span>limite total</span></div>
+                </div>
+                <div class="progress indigo credit-card-progress" aria-label="Limite utilizado"><span style="width:0%"></span></div>
+                <div class="credit-card-meta">
+                  <span>Conta de pagamento: {c.paymentAccountId ? nameOf(r.accounts, c.paymentAccountId) : 'não definida'}</span>
+                  <div class="actions wrap"><button type="button" class="button ghost small" onclick={() => editCard(c)}>Editar</button><button type="button" class="button ghost small danger" onclick={() => remove(c.name, () => api.cards.remove(c.id))}>Excluir</button></div>
+                </div>
+                <div class="credit-card-aliases"><AliasEditor {api} {aliases} entityType="card" entityId={c.id} onchange={load} /></div>
               </div>
             {/each}
             </div>

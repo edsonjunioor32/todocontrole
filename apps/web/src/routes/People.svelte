@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Topbar from '../components/Topbar.svelte';
   import { untrack } from 'svelte';
   import { parseMoney } from '@todocontrole/core';
   import Status from '../components/Status.svelte';
@@ -122,7 +123,8 @@
 </script>
 
 <section class="page" aria-labelledby="people-title">
-  <header class="page-head"><h1 id="people-title">Pessoas e recebíveis</h1></header>
+  <Topbar id="people-title" title="Pessoas e Recebíveis" subtitle="Quem deve o quê e os acertos pendentes" />
+  <div class="content">
 
   <Status
     {loading}
@@ -152,8 +154,8 @@
     {#if msg}<p class="ok-text" role="status">{msg}</p>{/if}
     {#if actionError}<p class="error-text" role="alert">{actionError}</p>{/if}
 
-    <div class="grid">
-      <article class="panel">
+    <div class="grid auto-grid">
+      <article class="card section">
         <h2>Recebíveis</h2>
         {#if mine.length === 0}
           <p class="muted">Nenhum recebível. Eles são gerados ao fechar uma fatura.</p>
@@ -171,12 +173,12 @@
                 </div>
                 <div class="actions wrap">
                   {#if r.status !== 'received'}
-                    <button type="button" class="btn sm" onclick={() => startPay(r)}
+                    <button type="button" class="button small" onclick={() => startPay(r)}
                       >Registrar recebimento</button
                     >
                   {/if}
                   {#if r.invoiceId}
-                    <button type="button" class="btn ghost sm" onclick={() => billing(r)}
+                    <button type="button" class="button ghost small" onclick={() => billing(r)}
                       >Resumo de cobrança</button
                     >
                   {/if}
@@ -204,8 +206,8 @@
               </label>
             </div>
             <div class="actions">
-              <button type="button" class="btn ghost" onclick={() => (paying = null)}>Cancelar</button>
-              <button type="submit" class="btn primary">Confirmar</button>
+              <button type="button" class="button ghost" onclick={() => (paying = null)}>Cancelar</button>
+              <button type="submit" class="button primary">Confirmar</button>
             </div>
           </form>
         {/if}
@@ -215,11 +217,11 @@
             <span>Resumo de cobrança</span>
             <textarea readonly rows="6" value={billingText}></textarea>
           </label>
-          <button type="button" class="btn" onclick={copy}>Copiar resumo</button>
+          <button type="button" class="button" onclick={copy}>Copiar resumo</button>
         {/if}
       </article>
 
-      <article class="panel">
+      <article class="card section">
         <h2>Extrato</h2>
         {#if statement.length === 0}
           <p class="muted">Sem lançamentos divididos com esta pessoa.</p>
@@ -235,4 +237,5 @@
       </article>
     </div>
   {/if}
+  </div>
 </section>

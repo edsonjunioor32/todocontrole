@@ -301,8 +301,8 @@
 
   {#if error}<p class="error-text" role="alert">{error}</p>{/if}
   <div class="actions">
-    {#if oncancel}<button type="button" class="btn ghost" onclick={oncancel}>Cancelar</button>{/if}
-    <button type="submit" class="btn primary" disabled={busy}>
+    {#if oncancel}<button type="button" class="button ghost" onclick={oncancel}>Cancelar</button>{/if}
+    <button type="submit" class="button primary" disabled={busy}>
       {busy ? 'Salvando…' : isEdit ? 'Salvar alterações' : 'Lançar'}
     </button>
   </div>

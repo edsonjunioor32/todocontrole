@@ -105,16 +105,16 @@
 {#if error}<p class="error-text" role="alert">{error}</p>{/if}
 {#if msg}<p class="ok-text" role="status">{msg}</p>{/if}
 
-<article class="panel" aria-labelledby="exp-title">
+<article class="card section" aria-labelledby="exp-title">
   <h2 id="exp-title">Exportar dados</h2>
   <p class="muted">Backup completo em JSON ou os lançamentos em CSV (abre no Excel).</p>
   <div class="actions wrap">
-    <button type="button" class="btn" onclick={exportJson} disabled={busy}>Baixar backup JSON</button>
-    <button type="button" class="btn" onclick={exportCsv} disabled={busy}>Baixar lançamentos CSV</button>
+    <button type="button" class="button" onclick={exportJson} disabled={busy}>Baixar backup JSON</button>
+    <button type="button" class="button" onclick={exportCsv} disabled={busy}>Baixar lançamentos CSV</button>
   </div>
 </article>
 
-<article class="panel" aria-labelledby="bkp-title">
+<article class="card section" aria-labelledby="bkp-title">
   <h2 id="bkp-title">Restaurar backup</h2>
   <form class="form" onsubmit={restore}>
     <label class="field">
@@ -136,13 +136,13 @@
       <p class="error-text">Substituir apaga os dados atuais antes de restaurar.</p>
       <ConfirmTyping phrase={REPLACE_CONFIRMATION} bind:value={typed} />
     {/if}
-    <button type="submit" class="btn {mode === 'replace' ? 'danger' : 'primary'}" disabled={!canRestore || busy}>
+    <button type="submit" class="button {mode === 'replace' ? 'danger' : 'primary'}" disabled={!canRestore || busy}>
       Restaurar backup
     </button>
   </form>
 </article>
 
-<article class="panel" aria-labelledby="leg-title">
+<article class="card section" aria-labelledby="leg-title">
   <h2 id="leg-title">Importar do app antigo</h2>
   <p class="muted">Escolha o JSON exportado pelo app antigo; mostramos um relatório antes de gravar.</p>
   <label class="field">
@@ -167,8 +167,8 @@
         </details>
       {/if}
       <div class="actions wrap">
-        <button type="button" class="btn primary" onclick={importLegacy} disabled={busy}>Confirmar importação</button>
-        <button type="button" class="btn" onclick={() => (legacyReport = null)}>Cancelar</button>
+        <button type="button" class="button primary" onclick={importLegacy} disabled={busy}>Confirmar importação</button>
+        <button type="button" class="button" onclick={() => (legacyReport = null)}>Cancelar</button>
       </div>
     </section>
   {/if}

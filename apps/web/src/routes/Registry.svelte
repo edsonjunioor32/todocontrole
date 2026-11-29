@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Topbar from '../components/Topbar.svelte';
   import { untrack } from 'svelte';
   import { parseMoney } from '@todocontrole/core';
   import AliasEditor from '../components/AliasEditor.svelte';
@@ -145,7 +146,8 @@
 </script>
 
 <section class="page" aria-labelledby="reg-title">
-  <header class="page-head"><h1 id="reg-title">Cadastros</h1></header>
+  <Topbar id="reg-title" title="Contas e Cartões" subtitle="Separe e controle seus saldos, cartões, categorias e apelidos" />
+  <div class="content">
 
   <div class="tabs" role="tablist" aria-label="Tipo de cadastro">
     {#each TABS as t (t.id)}
@@ -167,9 +169,9 @@
 
   {#if !loading && !error && refs}
     {@const r = refs}
-    <div class="grid" role="tabpanel">
+    <div class="grid auto-grid" role="tabpanel">
       {#if tab === 'accounts'}
-        <article class="panel">
+        <article class="card section">
           <h2>{acc.id ? 'Editar conta' : 'Nova conta'}</h2>
           <form class="form" onsubmit={saveAccount}>
             <label class="field"><span>Nome</span><input bind:value={acc.name} required maxlength="80" /></label>
@@ -186,32 +188,32 @@
             </div>
             {#if formError}<p class="error-text" role="alert">{formError}</p>{/if}
             <div class="actions">
-              {#if acc.id}<button type="button" class="btn ghost" onclick={resetForms}>Cancelar</button>{/if}
-              <button type="submit" class="btn primary">Salvar</button>
+              {#if acc.id}<button type="button" class="button ghost" onclick={resetForms}>Cancelar</button>{/if}
+              <button type="submit" class="button primary">Salvar</button>
             </div>
           </form>
         </article>
-        <article class="panel">
+        <article class="card section">
           <h2>Contas</h2>
           {#if r.accounts.length === 0}<p class="muted">Nenhuma conta.</p>{/if}
           <ul class="list">
             {#each r.accounts as a (a.id)}
               <li class="item stack">
                 <div class="spread">
-                  <strong class="with-logo"><Logo name={a.name} color={a.color} size={32} />{a.name}</strong>
+                  <strong class="with-logo"><Logo name={a.name} color={a.color} />{a.name}</strong>
                   <span class="muted small">{ACCOUNT_TYPE_LABEL[a.type]} · inicial {formatBRL(a.openingBalanceCents)}</span>
                 </div>
                 <AliasEditor {api} {aliases} entityType="account" entityId={a.id} onchange={load} />
                 <div class="actions wrap">
-                  <button type="button" class="btn ghost sm" onclick={() => editAccount(a)}>Editar</button>
-                  <button type="button" class="btn ghost sm danger" onclick={() => remove(a.name, () => api.accounts.remove(a.id))}>Excluir</button>
+                  <button type="button" class="button ghost small" onclick={() => editAccount(a)}>Editar</button>
+                  <button type="button" class="button ghost small danger" onclick={() => remove(a.name, () => api.accounts.remove(a.id))}>Excluir</button>
                 </div>
               </li>
             {/each}
           </ul>
         </article>
       {:else if tab === 'cards'}
-        <article class="panel">
+        <article class="card section">
           <h2>{card.id ? 'Editar cartão' : 'Novo cartão'}</h2>
           <form class="form" onsubmit={saveCard}>
             <div class="row">
@@ -234,12 +236,12 @@
             </div>
             {#if formError}<p class="error-text" role="alert">{formError}</p>{/if}
             <div class="actions">
-              {#if card.id}<button type="button" class="btn ghost" onclick={resetForms}>Cancelar</button>{/if}
-              <button type="submit" class="btn primary">Salvar</button>
+              {#if card.id}<button type="button" class="button ghost" onclick={resetForms}>Cancelar</button>{/if}
+              <button type="submit" class="button primary">Salvar</button>
             </div>
           </form>
         </article>
-        <article class="panel">
+        <article class="card section">
           <h2>Cartões</h2>
           {#if r.cards.length === 0}<p class="muted">Nenhum cartão.</p>{/if}
           <ul class="list">
@@ -247,7 +249,7 @@
               <li class="item stack">
                 <div class="spread">
                   <strong class="with-logo"
-                    ><Logo name={c.name} color={c.color} brand={c.brand} size={32} />{c.name}{c.brand
+                    ><Logo name={c.name} color={c.color} brand={c.brand} />{c.name}{c.brand
                       ? ` · ${c.brand}`
                       : ''}</strong
                   >
@@ -255,15 +257,15 @@
                 </div>
                 <AliasEditor {api} {aliases} entityType="card" entityId={c.id} onchange={load} />
                 <div class="actions wrap">
-                  <button type="button" class="btn ghost sm" onclick={() => editCard(c)}>Editar</button>
-                  <button type="button" class="btn ghost sm danger" onclick={() => remove(c.name, () => api.cards.remove(c.id))}>Excluir</button>
+                  <button type="button" class="button ghost small" onclick={() => editCard(c)}>Editar</button>
+                  <button type="button" class="button ghost small danger" onclick={() => remove(c.name, () => api.cards.remove(c.id))}>Excluir</button>
                 </div>
               </li>
             {/each}
           </ul>
         </article>
       {:else if tab === 'categories'}
-        <article class="panel">
+        <article class="card section">
           <h2>{cat.id ? 'Editar categoria' : 'Nova categoria'}</h2>
           <form class="form" onsubmit={saveCategory}>
             <label class="field"><span>Nome</span><input bind:value={cat.name} required maxlength="80" /></label>
@@ -285,12 +287,12 @@
             </div>
             {#if formError}<p class="error-text" role="alert">{formError}</p>{/if}
             <div class="actions">
-              {#if cat.id}<button type="button" class="btn ghost" onclick={resetForms}>Cancelar</button>{/if}
-              <button type="submit" class="btn primary">Salvar</button>
+              {#if cat.id}<button type="button" class="button ghost" onclick={resetForms}>Cancelar</button>{/if}
+              <button type="submit" class="button primary">Salvar</button>
             </div>
           </form>
         </article>
-        <article class="panel">
+        <article class="card section">
           <h2>Categorias</h2>
           {#if r.categories.length === 0}<p class="muted">Nenhuma categoria.</p>{/if}
           <ul class="list">
@@ -304,22 +306,22 @@
                   <div class="spread sub">
                     <span>› {s.name}</span>
                     <span>
-                      <button type="button" class="btn ghost sm" onclick={() => editCategory(s)}>Editar <span class="sr-only">{s.name}</span></button>
-                      <button type="button" class="btn ghost sm danger" onclick={() => remove(s.name, () => api.categories.remove(s.id))}>Excluir <span class="sr-only">{s.name}</span></button>
+                      <button type="button" class="button ghost small" onclick={() => editCategory(s)}>Editar <span class="sr-only">{s.name}</span></button>
+                      <button type="button" class="button ghost small danger" onclick={() => remove(s.name, () => api.categories.remove(s.id))}>Excluir <span class="sr-only">{s.name}</span></button>
                     </span>
                   </div>
                 {/each}
                 <AliasEditor {api} {aliases} entityType="category" entityId={c.id} onchange={load} />
                 <div class="actions wrap">
-                  <button type="button" class="btn ghost sm" onclick={() => editCategory(c)}>Editar <span class="sr-only">{c.name}</span></button>
-                  <button type="button" class="btn ghost sm danger" onclick={() => remove(c.name, () => api.categories.remove(c.id))}>Excluir <span class="sr-only">{c.name}</span></button>
+                  <button type="button" class="button ghost small" onclick={() => editCategory(c)}>Editar <span class="sr-only">{c.name}</span></button>
+                  <button type="button" class="button ghost small danger" onclick={() => remove(c.name, () => api.categories.remove(c.id))}>Excluir <span class="sr-only">{c.name}</span></button>
                 </div>
               </li>
             {/each}
           </ul>
         </article>
       {:else}
-        <article class="panel">
+        <article class="card section">
           <h2>{person.id ? 'Editar pessoa' : 'Nova pessoa'}</h2>
           <form class="form" onsubmit={savePerson}>
             <label class="field"><span>Nome</span><input bind:value={person.name} required maxlength="80" /></label>
@@ -335,12 +337,12 @@
             </div>
             {#if formError}<p class="error-text" role="alert">{formError}</p>{/if}
             <div class="actions">
-              {#if person.id}<button type="button" class="btn ghost" onclick={resetForms}>Cancelar</button>{/if}
-              <button type="submit" class="btn primary">Salvar</button>
+              {#if person.id}<button type="button" class="button ghost" onclick={resetForms}>Cancelar</button>{/if}
+              <button type="submit" class="button primary">Salvar</button>
             </div>
           </form>
         </article>
-        <article class="panel">
+        <article class="card section">
           <h2>Pessoas</h2>
           <ul class="list">
             {#each r.people as p (p.id)}
@@ -353,9 +355,9 @@
                 </div>
                 <AliasEditor {api} {aliases} entityType="person" entityId={p.id} onchange={load} />
                 <div class="actions wrap">
-                  <button type="button" class="btn ghost sm" onclick={() => editPerson(p)}>Editar</button>
+                  <button type="button" class="button ghost small" onclick={() => editPerson(p)}>Editar</button>
                   {#if !p.isSelf}
-                    <button type="button" class="btn ghost sm danger" onclick={() => remove(p.name, () => api.people.remove(p.id))}>Excluir</button>
+                    <button type="button" class="button ghost small danger" onclick={() => remove(p.name, () => api.people.remove(p.id))}>Excluir</button>
                   {/if}
                 </div>
               </li>
@@ -365,4 +367,5 @@
       {/if}
     </div>
   {/if}
+  </div>
 </section>

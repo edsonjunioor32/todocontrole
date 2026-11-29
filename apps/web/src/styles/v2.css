@@ -1,0 +1,821 @@
+/*
+ * Complementos do v2 sobre o visual do v1 (legacy.css). Só tokens e padrões do v1:
+ * cards, .button, .field, .data-table, .status, .transaction-tag, .progress.
+ * Nada aqui redefine as classes do v1, exceto onde indicado (acessibilidade).
+ */
+
+/* ---------- acessibilidade ---------- */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.skip {
+  position: absolute;
+  left: 8px;
+  top: -80px;
+  z-index: 200;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: var(--radius-md);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.skip:focus {
+  top: 8px;
+}
+/* Alvos de toque ≥ 44px (o v1 usava 40px/34px). */
+.button,
+.theme-toggle-button,
+.month-select,
+input:not([type='checkbox']):not([type='radio']):not([type='color']),
+select {
+  min-height: 44px;
+}
+.icon-button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.filter-chip {
+  min-height: 44px;
+}
+.main:focus {
+  outline: none;
+}
+a.button,
+a.nav-item {
+  text-decoration: none;
+}
+a.nav-item {
+  border: 1px solid transparent;
+}
+.mobile-nav button,
+.mobile-more-item,
+.mobile-more-toggle {
+  min-height: 44px;
+}
+.mobile-more-menu[hidden] {
+  display: none !important;
+}
+@media (min-width: 769px) {
+  .mobile-more-menu,
+  .mobile-more-backdrop {
+    display: none !important;
+  }
+}
+.fab:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.user-meta span {
+  color: var(--text-muted);
+}
+
+/* ---------- linhas clicáveis do v1 como <button> ---------- */
+button.summary-card,
+button.account-row,
+button.card-row,
+button.budget-row,
+button.alert-card {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+.summary-card > span {
+  display: flex;
+}
+.summary-card .value {
+  display: block;
+}
+.helper-row {
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.helper-row > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.tone-red {
+  color: var(--red);
+}
+.tone-indigo {
+  color: var(--indigo);
+}
+.tone-teal {
+  color: var(--teal);
+}
+.alert-grid {
+  margin-bottom: 24px;
+}
+.two-column + .two-column {
+  margin-top: 24px;
+}
+.card-row-stack {
+  flex-direction: column;
+  align-items: stretch;
+}
+.card-row-stack > .progress {
+  display: block;
+  margin-top: 14px;
+}
+.card-row-stack > .budget-meta {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+.row-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+}
+.account-main > span:last-child,
+.card-main > span:last-child {
+  min-width: 0;
+}
+button.budget-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+.budget-row-top,
+.budget-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.auto-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  align-items: start;
+}
+.auto-grid > .section,
+.auto-grid > .card {
+  margin-top: 0;
+}
+.content > .section:first-child,
+.content > .grid:first-child > .section {
+  margin-top: 0;
+}
+
+/* ---------- status (pílula do v1) ---------- */
+.status.status-open,
+.badge.open,
+.badge.pending {
+  color: var(--indigo);
+}
+.status.status-paid,
+.badge.paid,
+.badge.received,
+.badge.level-ok {
+  color: var(--green);
+}
+.status.status-partial,
+.status.status-closed,
+.badge.partial,
+.badge.closed,
+.badge.level-warning {
+  color: var(--amber);
+}
+.status.status-overdue,
+.badge.overdue,
+.badge.level-exceeded {
+  color: var(--red);
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--amber);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.badge::before {
+  width: 6px;
+  height: 6px;
+  display: inline-block;
+  border-radius: var(--radius-full);
+  background: currentColor;
+  content: '';
+}
+.tx-confirmed {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.tx-date {
+  font-weight: 500;
+  font-size: 12.5px;
+}
+.tag-amber {
+  color: var(--amber);
+}
+.transaction-list {
+  list-style: none;
+}
+
+/* ---------- estados ---------- */
+.state-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: var(--red);
+}
+.error-text {
+  color: var(--red);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.ok-text {
+  margin-bottom: 10px;
+  color: var(--green);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.muted {
+  color: var(--text-muted);
+}
+p.small,
+span.small,
+small.small,
+div.small,
+li.small,
+.muted.small {
+  font-size: 12.5px;
+}
+.big {
+  font-family: var(--font-heading);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+/* ---------- títulos dentro dos cards (telas novas) ---------- */
+.card.section > h2,
+.card.section > header > h2,
+.section-title {
+  font-family: var(--font-heading);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--text);
+  margin-bottom: 16px;
+}
+.section-title {
+  margin-top: 24px;
+}
+.card.section h3 {
+  font-family: var(--font-heading);
+  font-size: 14px;
+  font-weight: 700;
+  margin: 12px 0 8px;
+}
+.card.section > p {
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+/* ---------- formulários (v2 usa <label class="field"><span>…</span>) ---------- */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.row {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+}
+.field {
+  border: 0;
+  min-width: 0;
+}
+.field > span,
+.field > legend,
+.seg > legend,
+legend,
+fieldset.field > legend {
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+.field.inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+input[aria-invalid='true'] {
+  border-color: var(--red);
+}
+.filters {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  margin-bottom: 14px;
+}
+.seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  border: 0;
+}
+.seg legend {
+  width: 100%;
+  margin-bottom: 6px;
+}
+.seg-item {
+  flex: 1;
+}
+.seg-item input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.seg-item span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-full);
+  background: var(--panel-2);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.seg-item input:checked + span {
+  background: var(--accent-light);
+  color: var(--accent);
+  border-color: var(--accent-border);
+  font-weight: 600;
+}
+.seg-item input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.preview {
+  margin-top: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--panel-2);
+  font-size: 12.5px;
+}
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+.actions.wrap {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.modal .actions,
+.modal-footer {
+  margin-top: 8px;
+}
+.inline-form {
+  display: flex;
+  gap: 8px;
+}
+.inline-form input {
+  max-width: 200px;
+}
+.aliases {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.button.block {
+  width: 100%;
+}
+
+/* ---------- chips / abas (mesmo desenho do .filter-chip) ---------- */
+.chips,
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.chip,
+.tab {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--radius-full);
+  background: var(--panel-2);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+  transition: all 0.15s ease;
+  cursor: pointer;
+}
+.chip:hover,
+.tab:hover {
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+.chip[aria-pressed='true'],
+.tab[aria-selected='true'] {
+  background: var(--accent-light);
+  color: var(--accent);
+  border-color: var(--accent-border);
+  font-weight: 600;
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 0 0 10px;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--panel-2);
+  color: var(--text-soft);
+  border: 1px solid var(--line);
+}
+.tag-x {
+  min-width: 44px;
+  min-height: 44px;
+  color: inherit;
+}
+
+/* ---------- listas (mesmo desenho de .account-row) ---------- */
+.plain {
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+.plain > li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+.plain > li.stack,
+.stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+.spread {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sub {
+  padding-left: 16px;
+}
+.list {
+  list-style: none;
+  display: grid;
+  gap: 12px;
+}
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--radius-md);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  flex-wrap: wrap;
+  transition: all 0.16s ease;
+}
+.item:hover {
+  border-color: var(--line-strong);
+  background: var(--panel-3);
+}
+.item.stack {
+  flex-direction: column;
+  align-items: stretch;
+}
+.item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+.item-main strong {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.item-main .muted,
+.item-main .small {
+  font-size: 11.5px;
+}
+.item-side {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.item-side > strong {
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.with-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* ---------- drill-down ---------- */
+.drill {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  transition: background 0.15s ease;
+}
+.drill.stack {
+  flex-direction: column;
+  align-items: stretch;
+}
+.drill:hover {
+  background: var(--panel-hover);
+}
+
+/* ---------- monogramas (formato do .account-badge/.card-badge) ---------- */
+.logo {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+.logo .logo-flag.card-brand-corner {
+  width: auto;
+  min-width: 22px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 7px;
+  font-weight: 800;
+  border: 1px solid rgba(0, 0, 0, 0.16);
+}
+
+/* ---------- medidores (= .progress do v1) ---------- */
+.meter {
+  height: 6px;
+  overflow: hidden;
+  margin-top: 10px;
+  border-radius: var(--radius-full);
+  background: var(--panel-3);
+}
+.meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.4s ease;
+}
+.meter-fill.warning {
+  background: var(--amber);
+}
+.meter-fill.exceeded {
+  background: var(--red);
+}
+
+/* ---------- gráficos ---------- */
+.chart {
+  margin: 0 0 16px;
+}
+.chart-label,
+.chart-value {
+  fill: var(--text-soft);
+  font-size: 12.5px;
+}
+.chart-bar {
+  fill: var(--accent);
+}
+.donut-body {
+  display: flex;
+  gap: 24px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.legend {
+  flex: 1;
+  min-width: 180px;
+}
+.swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-full);
+  margin-right: 8px;
+}
+
+/* ---------- tabelas (= .data-table do v1) ---------- */
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.table th {
+  padding: 0 12px 12px;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-align: left;
+}
+.table td {
+  padding: 14px 12px;
+  border-top: 1px solid var(--line);
+  vertical-align: middle;
+}
+.table td:first-child,
+.table th:first-child {
+  padding-left: 0;
+}
+.table tr.dup td {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+.danger-zone {
+  border-color: var(--red-light);
+}
+
+/* ---------- modal: <dialog> nativo envolvendo o markup do v1 ---------- */
+dialog.modal-host {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  overflow: hidden;
+}
+dialog.modal-host::backdrop {
+  background: transparent;
+}
+dialog.modal-host .modal-backdrop {
+  overflow-y: auto;
+}
+dialog.modal-host .modal-header .icon-button {
+  flex-shrink: 0;
+}
+
+/* ---------- login (mesmo card/tipografia do v1) ---------- */
+.login {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.login-card {
+  width: min(420px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  text-align: center;
+  align-items: stretch;
+}
+.login-card img {
+  align-self: center;
+}
+.login-card .field {
+  text-align: left;
+}
+.pairing .code {
+  font-family: var(--font-heading);
+  font-size: 22px;
+  font-weight: 800;
+  margin: 6px 0;
+  user-select: all;
+}
+
+@media (max-width: 768px) {
+  /* topbar com só o botão de tema (telas sem mês/lançamento) */
+  .topbar-actions:has(> :only-child) {
+    grid-template-columns: auto;
+    justify-content: start;
+  }
+  input.month-select {
+    min-width: 0;
+    padding-right: 10px;
+  }
+  .row-line {
+    flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meter-fill,
+  .drill,
+  .item {
+    transition: none;
+  }
+}
+
+/* Botão sem variante no v2 = .button.outline do v1. */
+.button:not(.primary):not(.secondary):not(.outline):not(.ghost):not(.danger) {
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--text-soft);
+}
+.button:not(.primary):not(.secondary):not(.outline):not(.ghost):not(.danger):hover {
+  background: var(--panel-2);
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+.button.ghost.danger {
+  background: transparent;
+  border-color: transparent;
+}
+.button.ghost.danger:hover {
+  background: var(--red-light);
+}
+
+input.month-select {
+  background-image: none;
+  padding-right: 14px;
+}
+
+.donut-chart .chart-title {
+  font-family: var(--font-heading);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  margin-bottom: 18px;
+}
+.donut-chart .legend {
+  list-style: none;
+}
+.donut-chart svg {
+  flex-shrink: 0;
+}
+
+.chart > .chart-title {
+  font-family: var(--font-heading);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  margin-bottom: 18px;
+}
+.report-bar-label {
+  color: var(--text-soft);
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* .account-main span / .card-main span (v1) não devem afetar o monograma */
+.account-main span.logo,
+.card-main span.logo {
+  display: inline-flex;
+  margin-top: 0;
+}
+.account-main span.logo .logo-flag,
+.card-main span.logo .logo-flag {
+  display: flex;
+  margin-top: 0;
+  font-size: 7px;
+}

@@ -51,7 +51,7 @@
   <form class="inline-form" onsubmit={add}>
     <label class="sr-only" for={`alias-${entityId}`}>Novo apelido</label>
     <input id={`alias-${entityId}`} bind:value={text} maxlength="60" placeholder="novo apelido" />
-    <button type="submit" class="btn sm">Adicionar</button>
+    <button type="submit" class="button small">Adicionar</button>
   </form>
   {#if error}<p class="error-text small" role="alert">{error}</p>{/if}
 </div>

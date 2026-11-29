@@ -32,7 +32,7 @@
   }
 </script>
 
-<article class="panel danger-zone" aria-labelledby="danger-title">
+<article class="card section danger-zone" aria-labelledby="danger-title">
   <h2 id="danger-title">Excluir todos os lançamentos</h2>
   <p class="muted">
     Remove todos os lançamentos (cadastros, metas e orçamentos continuam). Faça um backup antes.
@@ -41,6 +41,6 @@
     <ConfirmTyping phrase={DELETE_ALL_CONFIRMATION} bind:value={typed} />
     {#if error}<p class="error-text" role="alert">{error}</p>{/if}
     {#if msg}<p class="ok-text" role="status">{msg}</p>{/if}
-    <button type="submit" class="btn danger" disabled={!ok || busy}>Excluir todos os lançamentos</button>
+    <button type="submit" class="button danger" disabled={!ok || busy}>Excluir todos os lançamentos</button>
   </form>
 </article>

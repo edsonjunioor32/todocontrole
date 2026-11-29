@@ -169,10 +169,10 @@
   }
 </script>
 
-<article class="panel" aria-labelledby="rec-title">
+<article class="card section" aria-labelledby="rec-title">
   <div class="spread">
     <h2 id="rec-title">Recorrências</h2>
-    <button type="button" class="btn sm" onclick={run}>Gerar pendentes agora</button>
+    <button type="button" class="button small" onclick={run}>Gerar pendentes agora</button>
   </div>
   {#if msg}<p class="ok-text" role="status">{msg}</p>{/if}
   <Status {loading} {error} empty={items.length === 0} emptyText="Nenhuma recorrência cadastrada." onretry={load} />
@@ -181,7 +181,7 @@
       {#each items as r (r.id)}
         {@const origin = r.cardId ? nameOf(refs.cards, r.cardId) : nameOf(refs.accounts, r.accountId)}
         <li class="item">
-          <Logo name={origin} size={28} />
+          <Logo name={origin} size={38} />
           <div class="item-main">
             <strong>{r.description}</strong>
             <span class="muted small">
@@ -190,8 +190,8 @@
               {#if r.endDate}· até {formatDate(r.endDate)}{/if}
             </span>
             <span class="actions wrap">
-              <button type="button" class="btn sm" onclick={() => edit(r)}>Editar</button>
-              <button type="button" class="btn sm danger" onclick={() => remove(r)}>Remover</button>
+              <button type="button" class="button small" onclick={() => edit(r)}>Editar</button>
+              <button type="button" class="button small danger" onclick={() => remove(r)}>Remover</button>
             </span>
           </div>
           <span class="item-side {r.type === 'expense' ? 'neg' : 'pos'}">
@@ -307,10 +307,10 @@
     </div>
     {#if formError}<p class="error-text" role="alert">{formError}</p>{/if}
     <div class="actions wrap">
-      <button type="submit" class="btn primary" disabled={busy}>
+      <button type="submit" class="button primary" disabled={busy}>
         {editing ? 'Salvar recorrência' : 'Criar recorrência'}
       </button>
-      {#if editing}<button type="button" class="btn" onclick={reset}>Cancelar</button>{/if}
+      {#if editing}<button type="button" class="button" onclick={reset}>Cancelar</button>{/if}
     </div>
   </form>
 </article>

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Icon from '../components/Icon.svelte';
+  import Topbar from '../components/Topbar.svelte';
   import { untrack } from 'svelte';
   import { parseMoney } from '@todocontrole/core';
   import Logo from '../components/Logo.svelte';
@@ -158,7 +160,8 @@
 </script>
 
 <section class="page" aria-labelledby="inv-title">
-  <header class="page-head"><h1 id="inv-title">Faturas</h1></header>
+  <Topbar id="inv-title" title="Faturas de Cartão" subtitle="Compras organizadas pelo mês em que aparecem na fatura" />
+  <div class="content">
 
   {#if refs && refs.cards.length > 0}
     <div class="filters">
@@ -202,36 +205,42 @@
     {#if detail && !detailLoading}
       {@const d = detail}
       {@const card = r.cards.find((c) => c.id === d.invoice.cardId)}
-      <div class="grid">
-        <article class="panel">
-          <div class="spread">
-            <h2 class="with-logo">
-              <Logo name={card?.name ?? ''} color={card?.color} brand={card?.brand ?? null} size={36} />
-              {nameOf(r.cards, d.invoice.cardId)} · {formatMonth(d.invoice.referenceMonth)}
-            </h2>
+      <div class="grid auto-grid">
+        <article class="card section invoice-card">
+          <div class="section-heading">
+            <div class="card-main">
+              <Logo name={card?.name ?? ''} color={card?.color} brand={card?.brand ?? null} />
+              <div>
+                <h2>{nameOf(r.cards, d.invoice.cardId)}</h2>
+                <p>
+                  {formatMonth(d.invoice.referenceMonth)} · Fecha {formatDate(d.invoice.closingDate)} ({d.daysToClosing}
+                  dias) · Vence {formatDate(d.invoice.dueDate)} ({d.daysToDue} dias)
+                </p>
+              </div>
+            </div>
             <span class="badge {d.status}">{INVOICE_STATUS_LABEL[d.status]}</span>
           </div>
-          <ul class="plain">
-            <li><span>Total</span><strong>{formatBRL(d.totalCents)}</strong></li>
-            <li><span>Minha parte</span><strong>{formatBRL(d.ownerCents)}</strong></li>
-            <li><span>Terceiros</span><strong>{formatBRL(d.totalCents - d.ownerCents)}</strong></li>
-            <li><span>Pago</span><strong>{formatBRL(d.paidCents)}</strong></li>
-            <li><span>Falta pagar</span><strong>{formatBRL(d.payableCents)}</strong></li>
-            <li><span>Limite disponível</span><strong>{formatBRL(d.limitAvailableCents)}</strong></li>
-            {#if d.invoice.carriedBalanceCents !== 0}
-              <li>
-                <span>Saldo anterior</span><strong>{formatBRL(d.invoice.carriedBalanceCents)}</strong>
-              </li>
-            {/if}
-          </ul>
-          <p class="muted small">
-            Fecha {formatDate(d.invoice.closingDate)} ({d.daysToClosing} dias) · vence {formatDate(
-              d.invoice.dueDate,
-            )} ({d.daysToDue} dias)
-          </p>
+          <div class="invoice-summary">
+            <div><span class="label">Total da fatura</span><strong class="value negative">{formatBRL(d.totalCents)}</strong></div>
+            <div><span class="label">Minha parte</span><strong class="value">{formatBRL(d.ownerCents)}</strong></div>
+            <div><span class="label">Terceiros</span><strong class="value">{formatBRL(d.totalCents - d.ownerCents)}</strong></div>
+          </div>
+          <div class="invoice-summary">
+            <div><span class="label">Pago</span><strong class="value positive">{formatBRL(d.paidCents)}</strong></div>
+            <div><span class="label">Falta pagar</span><strong class="value">{formatBRL(d.payableCents)}</strong></div>
+            <div><span class="label">Limite disponível</span><strong class="value">{formatBRL(d.limitAvailableCents)}</strong></div>
+          </div>
+          {#if card && card.limitCents > 0}
+            {@const pct = Math.min(100, Math.max(0, ((card.limitCents - d.limitAvailableCents) / card.limitCents) * 100))}
+            <div class="progress {pct > 85 ? 'red' : 'indigo'}"><span style:width="{pct}%"></span></div>
+            <div class="budget-meta">
+              <span>Limite: {formatBRL(card.limitCents)} · {Math.round(pct)}% utilizado</span>
+              {#if d.invoice.carriedBalanceCents !== 0}<span>Saldo anterior {formatBRL(d.invoice.carriedBalanceCents)}</span>{/if}
+            </div>
+          {/if}
         </article>
 
-        <article class="panel">
+        <article class="card section">
           <h2>Por pessoa</h2>
           <ul class="plain">
             {#each d.byPerson as p (p.personId)}
@@ -240,7 +249,7 @@
                 <span>
                   <strong>{formatBRL(p.amountCents)}</strong>
                   {#if p.personId !== r.self.id}
-                    <button type="button" class="btn ghost sm" onclick={() => showBilling(p.personId)}
+                    <button type="button" class="button ghost small" onclick={() => showBilling(p.personId)}
                       >Cobrança <span class="sr-only">de {nameOf(r.people, p.personId)}</span></button
                     >
                   {/if}
@@ -254,11 +263,11 @@
               <span>Resumo para {nameOf(r.people, b.personId)}</span>
               <textarea readonly rows="6" value={b.text}></textarea>
             </label>
-            <button type="button" class="btn" onclick={() => copy(b.text)}>Copiar resumo</button>
+            <button type="button" class="button" onclick={() => copy(b.text)}>Copiar resumo</button>
           {/if}
         </article>
 
-        <article class="panel">
+        <article class="card section">
           <h2>Ajustar datas</h2>
           <form class="form" onsubmit={adjust}>
             <div class="row">
@@ -269,11 +278,11 @@
                 ><span>Vencimento</span><input type="date" bind:value={dueDate} required /></label
               >
             </div>
-            <button type="submit" class="btn">Salvar datas</button>
+            <button type="submit" class="button">Salvar datas</button>
           </form>
         </article>
 
-        <article class="panel">
+        <article class="card section">
           <h2>Registrar pagamento</h2>
           <form class="form" onsubmit={pay}>
             <label class="field">
@@ -293,48 +302,65 @@
             </div>
             <p class="muted small">Pagamento parcial: o restante passa para a próxima fatura.</p>
             <div class="actions wrap">
-              <button type="submit" class="btn primary">Pagar</button>
+              <button type="submit" class="button primary">Pagar</button>
               {#if d.status === 'open'}
-                <button type="button" class="btn" onclick={close}>Fechar fatura</button>
+                <button type="button" class="button" onclick={close}>Fechar fatura</button>
               {/if}
             </div>
           </form>
         </article>
       </div>
 
-      <h2 class="section-title">Itens</h2>
-      {#if d.items.length === 0}
-        <p class="status empty">Fatura sem lançamentos.</p>
-      {:else}
-        <ul class="list">
-          {#each d.items as it (it.id)}
-            <li class="item">
-              <div class="item-main">
-                <strong>{it.description}</strong>
-                <span class="muted small"
-                  >{formatDate(it.date)} · {TYPE_LABEL[it.type]}
-                  {#if it.installmentCount && it.installmentCount > 1}
-                    · {it.installmentNumber}/{it.installmentCount}{/if}</span
-                >
-              </div>
-              <div class="item-side">
-                <strong>{formatBRL(it.type === 'expense' ? it.amountCents : -it.amountCents)}</strong>
-                {#if it.type === 'expense' || it.type === 'refund'}
-                  <label class="field inline">
-                    <span class="sr-only">Mover “{it.description}” para a fatura</span>
-                    <select onchange={(e) => move(it.id, e.currentTarget.value)}>
-                      <option value="">Mover para…</option>
-                      {#each list.filter((x) => x.invoice.id !== d.invoice.id) as x (x.invoice.id)}
-                        <option value={x.invoice.id}>{formatMonth(x.invoice.referenceMonth)}</option>
-                      {/each}
-                    </select>
-                  </label>
-                {/if}
-              </div>
-            </li>
-          {/each}
-        </ul>
-      {/if}
+      <section class="card section invoice-card">
+        <div class="invoice-list-heading">
+          <strong>Lançamentos desta fatura</strong>
+          <span>{d.items.length} {d.items.length === 1 ? 'compra' : 'compras'}</span>
+        </div>
+        {#if d.items.length === 0}
+          <div class="empty">Nenhuma compra lançada para esta fatura.</div>
+        {:else}
+          <ul class="transaction-list" role="list">
+            {#each d.items as it (it.id)}
+              {@const kind = it.type === 'expense' ? 'expense' : it.type === 'refund' ? 'income' : 'transfer'}
+              <li class="transaction-row">
+                <div class="transaction-description">
+                  <span class="transaction-icon {kind}"><Icon name={kind} size={18} /></span>
+                  <div class="transaction-text">
+                    <strong>{it.description}</strong>
+                    <div class="transaction-meta">
+                      <span class="transaction-tag">{it.categoryId ? nameOf(r.categories, it.categoryId) : TYPE_LABEL[it.type]}</span>
+                      {#if it.installmentCount && it.installmentCount > 1}
+                        <span class="transaction-tag">{it.installmentNumber}/{it.installmentCount}x</span>
+                      {/if}
+                    </div>
+                  </div>
+                </div>
+                <span class="transaction-secondary tx-date">{formatDate(it.date)}</span>
+                <div>
+                  {#if it.status === 'pending'}<span class="status">Pendente</span>{:else}<span class="tx-confirmed">Confirmado</span>{/if}
+                </div>
+                <div class="transaction-amount {kind === 'income' ? 'positive' : 'negative'}">
+                  {formatBRL(it.type === 'expense' ? -it.amountCents : it.amountCents)}
+                </div>
+                <div class="transaction-actions">
+                  {#if it.type === 'expense' || it.type === 'refund'}
+                    <label class="field inline">
+                      <span class="sr-only">Mover “{it.description}” para a fatura</span>
+                      <select onchange={(e) => move(it.id, e.currentTarget.value)}>
+                        <option value="">Mover para…</option>
+                        {#each list.filter((x) => x.invoice.id !== d.invoice.id) as x (x.invoice.id)}
+                          <option value={x.invoice.id}>{formatMonth(x.invoice.referenceMonth)}</option>
+                        {/each}
+                      </select>
+                    </label>
+                  {/if}
+                </div>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </section>
     {/if}
   {/if}
+  </div>
 </section>

@@ -32,7 +32,7 @@
 </script>
 
 <main class="login">
-  <form class="panel login-card" onsubmit={submit} novalidate>
+  <form class="card section login-card" onsubmit={submit} novalidate>
     <img src="./icon-192.svg" alt="" width="56" height="56" />
     <h1>Todo Controle</h1>
     <p class="muted">Entre com a sua senha para continuar.</p>
@@ -49,7 +49,7 @@
       />
     </label>
     {#if error}<p id="login-error" class="error-text" role="alert">{error}</p>{/if}
-    <button type="submit" class="btn primary block" disabled={busy}>
+    <button type="submit" class="button primary block" disabled={busy}>
       {busy ? 'Entrando…' : 'Entrar'}
     </button>
   </form>

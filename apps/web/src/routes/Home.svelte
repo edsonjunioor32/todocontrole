@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Topbar from '../components/Topbar.svelte';
+  import Icon from '../components/Icon.svelte';
   import { untrack } from 'svelte';
   import Drilldown from '../components/Drilldown.svelte';
   import Logo from '../components/Logo.svelte';
@@ -17,6 +19,13 @@
   import { loadRefs, type Refs } from '../lib/refs.ts';
   import type { DashboardSummary, ReportGroupBy, Transaction } from '../lib/types.ts';
   import TransactionForm from './TransactionForm.svelte';
+
+  const ACCOUNT_TYPE: Record<string, string> = {
+    checking: 'Conta corrente',
+    savings: 'Poupança',
+    wallet: 'Carteira',
+    investment: 'Investimentos',
+  };
 
   let loading = $state(true);
   let error = $state<string | null>(null);
@@ -62,150 +71,261 @@
 </script>
 
 <section class="page" aria-labelledby="home-title">
-  <header class="page-head">
-    <h1 id="home-title">Início</h1>
-    <div class="actions wrap">
-      <label class="field inline">
-        <span>Mês</span>
-        <input type="month" bind:value={month} />
-      </label>
-      <button type="button" class="btn primary" onclick={() => (quick = true)} disabled={!refs}>
-        + Lançamento rápido
-      </button>
-    </div>
-  </header>
+  <Topbar id="home-title" title="Visão Geral" subtitle="Resumo consolidado do seu mês financeiro"><input class="month-select" type="month" aria-label="Mês de referência" bind:value={month} />
+      <button type="button" class="button primary" onclick={() => (quick = true)} disabled={!refs}>
+        <Icon name="plus" size={16} /><span>Novo Lançamento</span>
+      </button></Topbar>
+  <div class="content">
 
   <Status {loading} {error} onretry={load} />
 
   {#if !loading && !error && summary && refs}
     {@const s = summary}
     {@const self = refs.self}
-    <p class="muted small">Toque em um valor para ver os lançamentos que o compõem.</p>
-    <div class="grid">
-      <article class="panel">
-        <h2>Saldo nas contas</h2>
-        <p class="big">{formatBRL(totalBalance)}</p>
+    {@const dueTotal = s.duePerPerson.reduce((a, p) => a + p.totalCents, 0)}
+    {@const nextBase = s.nextMonth.totalCents || 1}
+    <div class="grid summary-grid">
+      <button
+        type="button"
+        class="card summary-card net-balance clickable-analytical"
+        onclick={() => open(`Movimentos de ${formatMonth(s.month)}`, 'month', s.month)}
+      >
+        <span class="summary-card-header">
+          <span class="label">Saldo Consolidado</span>
+          <span class="summary-card-badge"><Icon name="wallet-vault" size={18} /></span>
+        </span>
+        <span class="value {totalBalance < 0 ? 'negative' : 'positive'}">{formatBRL(totalBalance)}</span>
+        <span class="helper helper-row">
+          <span><Icon name="check" size={13} /> Total em contas</span>
+          <span class="analytical-hint">Ver analítico ↗</span>
+        </span>
+      </button>
+      <button
+        type="button"
+        class="card summary-card expense clickable-analytical"
+        aria-label="Ver lançamentos dos meus gastos: {formatBRL(s.selfSpendCents)}"
+        onclick={() => open(`Meus gastos em ${formatMonth(s.month)}`, 'person', self.id)}
+      >
+        <span class="summary-card-header">
+          <span class="label">Meus Gastos</span>
+          <span class="summary-card-badge tone-red"><Icon name="expense-burn" size={18} /></span>
+        </span>
+        <span class="value negative">{formatBRL(s.selfSpendCents)}</span>
+        <span class="helper helper-row">
+          <span><Icon name="expense" size={13} /> Só a minha parte</span>
+          <span class="analytical-hint">Ver analítico ↗</span>
+        </span>
+      </button>
+      <div class="card summary-card limit">
+        <div class="summary-card-header">
+          <span class="label">Faturas em Aberto</span>
+          <span class="summary-card-badge tone-indigo"><Icon name="credit-card" size={18} /></span>
+        </div>
+        <div class="value negative">{formatBRL(s.openInvoicesTotal.totalCents)}</div>
+        <div class="helper helper-row">
+          <span>Minha parte {formatBRL(s.openInvoicesTotal.ownerCents)}</span>
+          <span>Terceiros {formatBRL(s.openInvoicesTotal.thirdPartyCents)}</span>
+        </div>
+      </div>
+      <button
+        type="button"
+        class="card summary-card income clickable-analytical"
+        onclick={() =>
+          open(`Lançamentos de ${formatMonth(s.nextMonth.month)}`, 'month', s.nextMonth.month, s.nextMonth.month)}
+      >
+        <span class="summary-card-header">
+          <span class="label">Próximo Mês</span>
+          <span class="summary-card-badge tone-teal"><Icon name="balance-scale" size={18} /></span>
+        </span>
+        <span class="value">{formatBRL(s.nextMonth.totalCents)}</span>
+        <span class="helper helper-row">
+          <span>Total a pagar em {formatMonth(s.nextMonth.month)}</span>
+          <span class="analytical-hint">Ver analítico ↗</span>
+        </span>
+      </button>
+    </div>
+
+    <div class="grid alert-grid">
+      <div class="alert-card">
+        <span class="alert-icon red"><Icon name="pending-alert" size={24} /></span>
+        <div>
+          <strong>{formatBRL(dueTotal)}</strong>
+          <span>A receber de outras pessoas</span>
+        </div>
+      </div>
+      <div class="alert-card">
+        <span class="alert-icon teal"><Icon name="bill-alert" size={24} /></span>
+        <div>
+          <strong>{formatBRL(s.nextMonth.ownerCents)}</strong>
+          <span>Minha parte no próximo mês</span>
+        </div>
+      </div>
+      <div class="alert-card">
+        <span class="alert-icon yellow"><Icon name="card-alert" size={24} /></span>
+        <div>
+          <strong>{s.openInvoices.length} {s.openInvoices.length === 1 ? 'fatura aberta' : 'faturas abertas'}</strong>
+          <span>A receber no próximo mês: {formatBRL(s.nextMonth.receivableCents)}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid two-column">
+      <section class="card section" aria-labelledby="home-accounts">
+        <div class="section-heading">
+          <div>
+            <h2 id="home-accounts">Contas e Saldos</h2>
+            <p>Toque em uma conta para ver os lançamentos</p>
+          </div>
+          <a class="button small outline" href="#/registry">Ver todas <Icon name="arrow-right" size={13} /></a>
+        </div>
         {#if s.accounts.length === 0}
-          <p class="muted">Nenhuma conta cadastrada.</p>
+          <div class="empty">Nenhuma conta cadastrada.</div>
         {:else}
-          <ul class="plain">
+          <div class="account-list">
             {#each s.accounts as a (a.id)}
-              <li>
-                <button
-                  type="button"
-                  class="drill"
-                  onclick={() => open(`Movimentos de ${a.name}`, 'account', a.id)}
-                >
-                  <span class="with-logo"><Logo name={a.name} color={colorOf(a.id, 'accounts')} size={28} />{a.name}</span>
+              <button
+                type="button"
+                class="account-row clickable-analytical"
+                onclick={() => open(`Movimentos de ${a.name}`, 'account', a.id)}
+              >
+                <span class="account-main">
+                  <Logo name={a.name} color={colorOf(a.id, 'accounts')} />
+                  <span><strong>{a.name}</strong><span>{ACCOUNT_TYPE[a.type]}</span></span>
+                </span>
+                <span class="row-value">
+                  <strong class={a.balanceCents < 0 ? 'negative' : ''}>{formatBRL(a.balanceCents)}</strong>
                   <span>
-                    <strong>{formatBRL(a.balanceCents)}</strong>
-                    {#if a.projectedCents !== a.balanceCents}
-                      <small class="muted">previsto {formatBRL(a.projectedCents)}</small>
-                    {/if}
+                    {#if a.projectedCents !== a.balanceCents}previsto {formatBRL(a.projectedCents)}{:else}saldo disponível{/if}
                   </span>
-                </button>
-              </li>
+                </span>
+              </button>
             {/each}
-          </ul>
+          </div>
         {/if}
-      </article>
+      </section>
 
-      <article class="panel">
-        <h2>Meus gastos em {formatMonth(s.month)}</h2>
-        <button
-          type="button"
-          class="drill big"
-          aria-label="Ver lançamentos dos meus gastos: {formatBRL(s.selfSpendCents)}"
-          onclick={() => open(`Meus gastos em ${formatMonth(s.month)}`, 'person', self.id)}
-        >
-          {formatBRL(s.selfSpendCents)}
-        </button>
-        <p class="muted small">Somente a sua parte das despesas, já descontados estornos.</p>
-      </article>
-
-      <article class="panel">
-        <h2>Faturas abertas</h2>
+      <section class="card section" aria-labelledby="home-invoices">
+        <div class="section-heading">
+          <div>
+            <h2 id="home-invoices">Faturas Abertas</h2>
+            <p>Total, minha parte e terceiros por cartão</p>
+          </div>
+          <a class="button small outline" href="#/invoices">Gerenciar <Icon name="arrow-right" size={13} /></a>
+        </div>
         {#if s.openInvoices.length === 0}
-          <p class="muted">Nenhuma fatura em aberto.</p>
+          <div class="empty">Nenhuma fatura em aberto.</div>
         {:else}
-          <ul class="plain">
+          <div class="card-list">
             {#each s.openInvoices as inv (inv.invoiceId)}
-              <li class="stack">
-                <button
-                  type="button"
-                  class="drill stack"
-                  onclick={() =>
-                    (drill = {
-                      title: `Fatura ${inv.cardName} · ${formatMonth(inv.referenceMonth)}`,
-                      groupBy: 'card',
-                      key: inv.cardId,
-                      ...monthRange(inv.referenceMonth),
-                      loader: async () => (await api.invoices.get(inv.invoiceId)).items as Transaction[],
-                    })}
-                >
-                  <span class="spread">
-                    <span class="with-logo">
-                      <Logo name={inv.cardName} color={colorOf(inv.cardId, 'cards')} brand={brandOf(inv.cardId)} size={28} />
-                      <strong>{inv.cardName} · {formatMonth(inv.referenceMonth)}</strong>
+              {@const limit = refs.cards.find((c) => c.id === inv.cardId)?.limitCents ?? 0}
+              {@const pct = limit ? Math.min(100, Math.max(0, (inv.totalCents / limit) * 100)) : 0}
+              <button
+                type="button"
+                class="card-row card-row-stack clickable-analytical"
+                onclick={() =>
+                  (drill = {
+                    title: `Fatura ${inv.cardName} · ${formatMonth(inv.referenceMonth)}`,
+                    groupBy: 'card',
+                    key: inv.cardId,
+                    ...monthRange(inv.referenceMonth),
+                    loader: async () => (await api.invoices.get(inv.invoiceId)).items as Transaction[],
+                  })}
+              >
+                <span class="row-line">
+                  <span class="card-main">
+                    <Logo name={inv.cardName} color={colorOf(inv.cardId, 'cards')} brand={brandOf(inv.cardId)} />
+                    <span>
+                      <strong>{inv.cardName}</strong>
+                      <span>{formatMonth(inv.referenceMonth)} · vence {formatDate(inv.dueDate)}</span>
                     </span>
-                    <span class="badge {inv.status}">{INVOICE_STATUS_LABEL[inv.status]}</span>
                   </span>
-                  <span class="spread small">
-                    <span>Total {formatBRL(inv.totalCents)}</span>
-                    <span>Minha parte {formatBRL(inv.ownerCents)}</span>
-                    <span>Terceiros {formatBRL(inv.thirdPartyCents)}</span>
+                  <span class="row-value">
+                    <strong class="negative">{formatBRL(inv.totalCents)}</strong>
+                    <span class="status status-{inv.status}">{INVOICE_STATUS_LABEL[inv.status]}</span>
                   </span>
-                  <span class="muted small">vence {formatDate(inv.dueDate)}</span>
-                </button>
-              </li>
+                </span>
+                <span class="progress {pct > 85 ? 'red' : 'indigo'}"><span style:width="{pct}%"></span></span>
+                <span class="budget-meta">
+                  <span>Minha parte {formatBRL(inv.ownerCents)}</span>
+                  <span>Terceiros {formatBRL(inv.thirdPartyCents)}</span>
+                </span>
+              </button>
             {/each}
-          </ul>
-          <p class="small">
-            Soma: {formatBRL(s.openInvoicesTotal.totalCents)} · minha parte {formatBRL(
-              s.openInvoicesTotal.ownerCents,
-            )} · terceiros {formatBRL(s.openInvoicesTotal.thirdPartyCents)}
-          </p>
+          </div>
         {/if}
-      </article>
+      </section>
+    </div>
 
-      <article class="panel">
-        <h2>Quanto cada pessoa deve</h2>
+    <div class="grid two-column">
+      <section class="card section" aria-labelledby="home-people">
+        <div class="section-heading">
+          <div>
+            <h2 id="home-people">Quanto Cada Pessoa Deve</h2>
+            <p>Recebíveis e faturas abertas de terceiros</p>
+          </div>
+          <a class="button small outline" href="#/people">Pessoas <Icon name="arrow-right" size={13} /></a>
+        </div>
         {#if s.duePerPerson.length === 0}
-          <p class="muted">Ninguém deve nada no momento.</p>
+          <div class="empty">Ninguém deve nada no momento.</div>
         {:else}
-          <ul class="plain">
+          <div class="budget-list">
             {#each s.duePerPerson as p (p.personId)}
-              <li>
-                <button
-                  type="button"
-                  class="drill"
-                  onclick={() => open(`Parte de ${p.name} em ${formatMonth(s.month)}`, 'person', p.personId)}
-                >
-                  <span>{p.name}</span><strong>{formatBRL(p.totalCents)}</strong>
-                </button>
-              </li>
+              <button
+                type="button"
+                class="budget-row clickable-analytical"
+                onclick={() => open(`Parte de ${p.name} em ${formatMonth(s.month)}`, 'person', p.personId)}
+              >
+                <span class="budget-row-top">
+                  <strong>{p.name}</strong>
+                  <span>{formatBRL(p.totalCents)}</span>
+                </span>
+                <span class="budget-meta">
+                  <span>Recebíveis {formatBRL(p.receivablesCents)}</span>
+                  <span>Faturas {formatBRL(p.openInvoicesCents)}</span>
+                </span>
+              </button>
             {/each}
-          </ul>
+          </div>
         {/if}
-      </article>
+      </section>
 
-      <article class="panel">
-        <h2>Próximo mês ({formatMonth(s.nextMonth.month)})</h2>
-        <button
-          type="button"
-          class="drill"
-          onclick={() =>
-            open(`Lançamentos de ${formatMonth(s.nextMonth.month)}`, 'month', s.nextMonth.month, s.nextMonth.month)}
-        >
-          <span>Total a pagar</span><strong>{formatBRL(s.nextMonth.totalCents)}</strong>
-        </button>
-        <ul class="plain">
-          <li><span>Minha parte</span><strong>{formatBRL(s.nextMonth.ownerCents)}</strong></li>
-          <li><span>A receber</span><strong>{formatBRL(s.nextMonth.receivableCents)}</strong></li>
-        </ul>
-      </article>
+      <section class="card section" aria-labelledby="home-next">
+        <div class="section-heading">
+          <div>
+            <h2 id="home-next">Próximo Mês</h2>
+            <p>Previsão para {formatMonth(s.nextMonth.month)}</p>
+          </div>
+          <a class="button small outline" href="#/planning">Planejar <Icon name="arrow-right" size={13} /></a>
+        </div>
+        <div class="budget-list">
+          <div class="budget-row">
+            <div class="budget-row-top">
+              <strong>Total a pagar</strong><span class="negative">{formatBRL(s.nextMonth.totalCents)}</span>
+            </div>
+            <div class="progress red"><span style:width="100%"></span></div>
+          </div>
+          <div class="budget-row">
+            <div class="budget-row-top"><strong>Minha parte</strong><span>{formatBRL(s.nextMonth.ownerCents)}</span></div>
+            <div class="progress indigo">
+              <span style:width="{Math.min(100, (s.nextMonth.ownerCents / nextBase) * 100)}%"></span>
+            </div>
+          </div>
+          <div class="budget-row">
+            <div class="budget-row-top">
+              <strong>A receber</strong><span class="positive">{formatBRL(s.nextMonth.receivableCents)}</span>
+            </div>
+            <div class="progress teal">
+              <span style:width="{Math.min(100, (s.nextMonth.receivableCents / nextBase) * 100)}%"></span>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
   {/if}
+  <button type="button" class="fab" aria-label="Adicionar lançamento" onclick={() => (quick = true)} disabled={!refs}>
+    <Icon name="plus" size={24} />
+  </button>
+  </div>
 </section>
 
 {#if drill}
@@ -222,7 +342,7 @@
 {/if}
 
 {#if quick && refs}
-  <Modal title="Lançamento rápido" onclose={() => (quick = false)}>
+  <Modal title="Novo Lançamento" subtitle="Informe os dados para registrar o movimento" onclose={() => (quick = false)}>
     <TransactionForm
       {api}
       {refs}

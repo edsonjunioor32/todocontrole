@@ -5,18 +5,31 @@ export type RouteName =
   | 'planning'
   | 'reports'
   | 'people'
+  | 'telegram'
   | 'registry'
   | 'settings';
 
-export const ROUTES: { name: RouteName; label: string }[] = [
-  { name: 'home', label: 'Início' },
-  { name: 'transactions', label: 'Lançamentos' },
-  { name: 'invoices', label: 'Faturas' },
-  { name: 'planning', label: 'Planejamento' },
-  { name: 'reports', label: 'Relatórios' },
-  { name: 'people', label: 'Pessoas' },
-  { name: 'registry', label: 'Cadastros' },
-  { name: 'settings', label: 'Ajustes' },
+export type RouteIcon =
+  | 'dashboard'
+  | 'transactions'
+  | 'planning'
+  | 'accounts'
+  | 'credit-card'
+  | 'reports'
+  | 'people'
+  | 'more';
+
+/** Ordem e rótulos da navegação do app v1 (navItems), com as áreas novas do v2. */
+export const ROUTES: { name: RouteName; label: string; icon: RouteIcon }[] = [
+  { name: 'home', label: 'Visão Geral', icon: 'dashboard' },
+  { name: 'transactions', label: 'Transações', icon: 'transactions' },
+  { name: 'planning', label: 'Planejamento', icon: 'planning' },
+  { name: 'registry', label: 'Contas e Cartões', icon: 'accounts' },
+  { name: 'invoices', label: 'Faturas', icon: 'credit-card' },
+  { name: 'reports', label: 'Relatórios', icon: 'reports' },
+  { name: 'people', label: 'Pessoas', icon: 'people' },
+  { name: 'telegram', label: 'Telegram', icon: 'people' },
+  { name: 'settings', label: 'Configurações', icon: 'more' },
 ];
 
 function parse(hash: string): RouteName {

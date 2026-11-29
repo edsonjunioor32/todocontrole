@@ -94,7 +94,7 @@
   }
 </script>
 
-<article class="panel" aria-labelledby="budgets-title">
+<article class="card section" aria-labelledby="budgets-title">
   <h2 id="budgets-title">Orçamentos de {formatMonth(month)}</h2>
   <Status
     {loading}
@@ -130,8 +130,8 @@
             </span>
           </div>
           <div class="actions wrap">
-            <button type="button" class="btn sm" onclick={() => edit(r)}>Editar</button>
-            <button type="button" class="btn sm danger" onclick={() => remove(r)}>Remover</button>
+            <button type="button" class="button small" onclick={() => edit(r)}>Editar</button>
+            <button type="button" class="button small danger" onclick={() => remove(r)}>Remover</button>
           </div>
         </li>
       {/each}
@@ -155,10 +155,10 @@
     </div>
     {#if formError}<p class="error-text" role="alert">{formError}</p>{/if}
     <div class="actions wrap">
-      <button type="submit" class="btn primary" disabled={busy}>
+      <button type="submit" class="button primary" disabled={busy}>
         {editing ? 'Salvar orçamento' : 'Criar orçamento'}
       </button>
-      {#if editing}<button type="button" class="btn" onclick={reset}>Cancelar</button>{/if}
+      {#if editing}<button type="button" class="button" onclick={reset}>Cancelar</button>{/if}
     </div>
   </form>
 </article>

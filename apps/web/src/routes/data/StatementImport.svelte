@@ -79,7 +79,7 @@
   }
 </script>
 
-<article class="panel" aria-labelledby="stmt-title">
+<article class="card section" aria-labelledby="stmt-title">
   <h2 id="stmt-title">Importar extrato (OFX/QFX/CSV)</h2>
   <form class="form" onsubmit={runPreview}>
     <label class="field">
@@ -113,7 +113,7 @@
     </label>
     {#if error}<p class="error-text" role="alert">{error}</p>{/if}
     <div class="actions wrap">
-      <button type="submit" class="btn" disabled={busy}>Pré-visualizar</button>
+      <button type="submit" class="button" disabled={busy}>Pré-visualizar</button>
     </div>
   </form>
 
@@ -149,10 +149,10 @@
         </table>
       </div>
       <div class="actions wrap">
-        <button type="button" class="btn primary" onclick={commit} disabled={busy || preview.toImport === 0}>
+        <button type="button" class="button primary" onclick={commit} disabled={busy || preview.toImport === 0}>
           Confirmar importação de {preview.toImport}
         </button>
-        <button type="button" class="btn" onclick={() => (preview = null)}>Cancelar</button>
+        <button type="button" class="button" onclick={() => (preview = null)}>Cancelar</button>
       </div>
     </section>
   {/if}

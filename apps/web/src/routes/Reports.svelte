@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Topbar from '../components/Topbar.svelte';
   import { untrack } from 'svelte';
   import BarChart from '../components/BarChart.svelte';
   import Donut from '../components/Donut.svelte';
@@ -68,9 +69,10 @@
 </script>
 
 <section class="page" aria-labelledby="rep-title">
-  <header class="page-head"><h1 id="rep-title">Relatórios</h1></header>
+  <Topbar id="rep-title" title="Relatórios & Analytics" subtitle="Métricas detalhadas para guiar suas decisões" />
+  <div class="content">
 
-  <form class="panel form filters" onsubmit={(e) => e.preventDefault()} aria-label="Filtros do relatório">
+  <form class="card section form filters" onsubmit={(e) => e.preventDefault()} aria-label="Filtros do relatório">
     <div class="row">
       <label class="field">
         <span>Período</span>
@@ -96,17 +98,17 @@
   {#if !loading && !error && data && data.totals.count > 0}
     {@const t = data.totals}
     <p class="muted small">{formatDate(data.from)} a {formatDate(data.to)} · {t.count} lançamento(s)</p>
-    <div class="grid">
-      <article class="panel">
+    <div class="grid auto-grid">
+      <article class="card section">
         <h2>Totais</h2>
         <ul class="plain">
           <li><span>Despesas</span><strong>{formatBRL(t.expenseCents)}</strong></li>
           <li><span>Estornos / créditos</span><strong>{formatBRL(t.refundCents)}</strong></li>
           <li><span>Despesa líquida</span><strong>{formatBRL(t.netExpenseCents)}</strong></li>
-          <li><span>Receitas</span><strong class="pos">{formatBRL(t.incomeCents)}</strong></li>
+          <li><span>Receitas</span><strong class="positive">{formatBRL(t.incomeCents)}</strong></li>
         </ul>
       </article>
-      <article class="panel">
+      <article class="card section">
         <Donut
           title="Despesa líquida: titular × terceiros"
           slices={[
@@ -118,7 +120,7 @@
     </div>
 
     {#if groups.length > 0}
-      <article class="panel">
+      <article class="card section">
         <BarChart
           title="Despesa líquida por {GROUP_LABEL[groupBy].toLowerCase()}"
           items={groups.map((g) => ({ key: g.key, label: label(g), value: g.netExpenseCents }))}
@@ -145,6 +147,7 @@
       </article>
     {/if}
   {/if}
+  </div>
 </section>
 
 {#if drill && data}

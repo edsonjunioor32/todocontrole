@@ -71,7 +71,7 @@
     t.cardId ? nameOf(refs.cards, t.cardId) : nameOf(refs.accounts, t.accountId);
 </script>
 
-<article class="panel" aria-labelledby="pending-title">
+<article class="card section" aria-labelledby="pending-title">
   <h2 id="pending-title">Pendentes estimados</h2>
   <p class="muted small">Lançamentos previstos (ex.: de recorrências) aguardando o valor real.</p>
   {#if msg}<p class="ok-text" role="status">{msg}</p>{/if}
@@ -82,7 +82,7 @@
         <li class="item stack">
           <div class="spread">
             <span class="with-logo">
-              <Logo name={origin(t)} size={28} />
+              <Logo name={origin(t)} size={38} />
               <span>
                 <strong>{t.description}</strong>
                 <span class="muted small">{formatDate(t.date)} · {origin(t)}</span>
@@ -96,13 +96,13 @@
                 <span>Valor real de {t.description} (R$)</span>
                 <input inputmode="decimal" bind:value={valueText} required />
               </label>
-              <button type="submit" class="btn primary sm">Confirmar</button>
-              <button type="button" class="btn sm" onclick={() => (confirming = null)}>Cancelar</button>
+              <button type="submit" class="button primary small">Confirmar</button>
+              <button type="button" class="button small" onclick={() => (confirming = null)}>Cancelar</button>
               {#if rowError}<p class="error-text" role="alert">{rowError}</p>{/if}
             </form>
           {:else}
             <div class="actions">
-              <button type="button" class="btn sm" onclick={() => start(t)}>Confirmar valor</button>
+              <button type="button" class="button small" onclick={() => start(t)}>Confirmar valor</button>
             </div>
           {/if}
         </li>

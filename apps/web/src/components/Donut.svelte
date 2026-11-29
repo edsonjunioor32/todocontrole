@@ -27,9 +27,9 @@
   const pct = (v: number) => (total > 0 ? Math.round((v / total) * 100) : 0);
 </script>
 
-<figure class="chart donut">
-  <figcaption class="section-title">{title}</figcaption>
-  <div class="donut-body">
+<figure class="chart donut-chart">
+  <figcaption class="chart-title">{title}</figcaption>
+  <div class="category-layout donut-body">
     <svg viewBox="0 0 100 100" width="120" height="120" aria-hidden="true" focusable="false">
       <circle cx="50" cy="50" r={R} fill="none" stroke="var(--panel-3)" stroke-width="14" />
       {#each arcs as a (a.label)}
@@ -46,10 +46,12 @@
         />
       {/each}
     </svg>
-    <ul class="plain legend">
+    <ul class="legend">
       {#each slices as s (s.label)}
-        <li>
-          <span><span class="swatch" style:background={s.color} aria-hidden="true"></span>{s.label}</span>
+        <li class="legend-row">
+          <span class="legend-label"
+            ><i class="legend-dot" style:background={s.color} aria-hidden="true"></i>{s.label}</span
+          >
           <strong>{formatBRL(s.value)} ({pct(s.value)}%)</strong>
         </li>
       {/each}

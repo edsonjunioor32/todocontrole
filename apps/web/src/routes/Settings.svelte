@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Topbar from '../components/Topbar.svelte';
   import { untrack } from 'svelte';
   import { api } from '../lib/session.svelte.ts';
   import { errorMessage, formatDate } from '../lib/format.ts';
@@ -73,13 +74,14 @@
 </script>
 
 <section class="page" aria-labelledby="set-title">
-  <header class="page-head"><h1 id="set-title">Configurações</h1></header>
+  <Topbar id="set-title" title="Configurações & Dados" subtitle="Gerencie seus dados, backups e preferências" />
+  <div class="content">
 
   {#if msg}<p class="ok-text" role="status">{msg}</p>{/if}
   {#if error}<p class="error-text" role="alert">{error}</p>{/if}
 
-  <div class="grid">
-    <article class="panel">
+  <div class="grid auto-grid">
+    <article class="card section">
       <h2>Telegram</h2>
       <p aria-live="polite">
         {#if tgError}<span class="error-text">Status indisponível: {tgError}</span>
@@ -97,26 +99,27 @@
         </div>
       {/if}
       <div class="actions wrap">
-        <button type="button" class="btn primary" onclick={generate} disabled={busy}>
+        <button type="button" class="button primary" onclick={generate} disabled={busy}>
           {code ? 'Gerar novo código' : 'Gerar código de pareamento'}
         </button>
-        <button type="button" class="btn danger" onclick={revoke} disabled={busy || tg?.linked === false}
+        <button type="button" class="button danger" onclick={revoke} disabled={busy || tg?.linked === false}
           >Desconectar Telegram</button
         >
-        <button type="button" class="btn ghost" onclick={loadStatus}>Atualizar status</button>
+        <button type="button" class="button ghost" onclick={loadStatus}>Atualizar status</button>
       </div>
     </article>
 
-    <article class="panel">
+    <article class="card section">
       <h2>Sessão</h2>
-      <button type="button" class="btn danger" onclick={logout} disabled={busy}>Sair</button>
+      <button type="button" class="button danger" onclick={logout} disabled={busy}>Sair</button>
     </article>
   </div>
 
   <h2 class="section-title" id="dados">Dados</h2>
-  <div class="grid">
+  <div class="grid auto-grid">
     <BackupPanel {api} />
     {#if refs}<StatementImport {api} {refs} />{/if}
     <DangerZone {api} />
+  </div>
   </div>
 </section>

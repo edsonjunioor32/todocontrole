@@ -62,7 +62,7 @@
     <ul class="list" aria-label="Lançamentos que compõem o valor">
       {#each rows as t (t.id)}
         <li class="item">
-          {#if refs}<Logo name={origin(t)} size={28} />{/if}
+          {#if refs}<Logo name={origin(t)} size={38} />{/if}
           <div class="item-main">
             <strong>{t.description}</strong>
             <span class="muted small">

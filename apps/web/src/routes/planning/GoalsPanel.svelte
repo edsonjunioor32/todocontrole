@@ -122,7 +122,7 @@
   }
 </script>
 
-<article class="panel" aria-labelledby="goals-title">
+<article class="card section" aria-labelledby="goals-title">
   <h2 id="goals-title">Metas</h2>
   {#if msg}<p class="ok-text" role="status">{msg}</p>{/if}
   <Status {loading} {error} empty={goals.length === 0} emptyText="Nenhuma meta criada." onretry={load} />
@@ -154,21 +154,21 @@
                 <span>{moveKind === 'in' ? 'Valor do aporte' : 'Valor do resgate'} (R$)</span>
                 <input inputmode="decimal" bind:value={moveText} required />
               </label>
-              <button type="submit" class="btn primary sm">Confirmar</button>
-              <button type="button" class="btn sm" onclick={() => (moveFor = null)}>Cancelar</button>
+              <button type="submit" class="button primary small">Confirmar</button>
+              <button type="button" class="button small" onclick={() => (moveFor = null)}>Cancelar</button>
               {#if moveError}<p class="error-text" role="alert">{moveError}</p>{/if}
             </form>
           {:else}
             <div class="actions wrap">
-              <button type="button" class="btn sm" onclick={() => startMove(g, 'in')}>Aportar</button>
+              <button type="button" class="button small" onclick={() => startMove(g, 'in')}>Aportar</button>
               <button
                 type="button"
-                class="btn sm"
+                class="button small"
                 onclick={() => startMove(g, 'out')}
                 disabled={g.currentCents <= 0}>Resgatar</button
               >
-              <button type="button" class="btn sm" onclick={() => edit(g)}>Editar</button>
-              <button type="button" class="btn sm danger" onclick={() => remove(g)}>Remover</button>
+              <button type="button" class="button small" onclick={() => edit(g)}>Editar</button>
+              <button type="button" class="button small danger" onclick={() => remove(g)}>Remover</button>
             </div>
           {/if}
         </li>
@@ -197,8 +197,8 @@
     </div>
     {#if formError}<p class="error-text" role="alert">{formError}</p>{/if}
     <div class="actions wrap">
-      <button type="submit" class="btn primary" disabled={busy}>{editing ? 'Salvar meta' : 'Criar meta'}</button>
-      {#if editing}<button type="button" class="btn" onclick={reset}>Cancelar</button>{/if}
+      <button type="submit" class="button primary" disabled={busy}>{editing ? 'Salvar meta' : 'Criar meta'}</button>
+      {#if editing}<button type="button" class="button" onclick={reset}>Cancelar</button>{/if}
     </div>
   </form>
 </article>

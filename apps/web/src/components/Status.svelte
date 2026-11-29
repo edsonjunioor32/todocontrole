@@ -11,12 +11,12 @@
 </script>
 
 {#if loading}
-  <p class="status" role="status" aria-live="polite">Carregando…</p>
+  <p class="empty state-loading" role="status" aria-live="polite">Carregando…</p>
 {:else if error}
-  <div class="status error" role="alert">
+  <div class="empty state-error" role="alert">
     <p>{error}</p>
-    {#if onretry}<button type="button" class="btn" onclick={onretry}>Tentar de novo</button>{/if}
+    {#if onretry}<button type="button" class="button outline" onclick={onretry}>Tentar de novo</button>{/if}
   </div>
 {:else if empty}
-  <p class="status empty">{emptyText}</p>
+  <p class="empty">{emptyText}</p>
 {/if}

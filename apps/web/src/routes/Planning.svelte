@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Topbar from '../components/Topbar.svelte';
   import { untrack } from 'svelte';
   import Status from '../components/Status.svelte';
   import { api } from '../lib/session.svelte.ts';
@@ -48,12 +49,10 @@
 </script>
 
 <section class="page" aria-labelledby="plan-title">
-  <header class="page-head">
-    <h1 id="plan-title">Planejamento</h1>
-    {#if tab === 'budgets'}
-      <label class="field inline"><span>Mês</span><input type="month" bind:value={month} /></label>
-    {/if}
-  </header>
+  <Topbar id="plan-title" title="Planejamento" subtitle="Defina metas e orçamentos para manter a disciplina financeira">{#if tab === 'budgets'}
+      <input class="month-select" type="month" aria-label="Mês de referência" bind:value={month} />
+    {/if}</Topbar>
+  <div class="content">
 
   <div class="tabs" role="tablist" aria-label="Seções do planejamento">
     {#each TABS as t, i (t.id)}
@@ -74,7 +73,7 @@
   <Status {loading} {error} onretry={load} />
 
   {#if refs}
-    <div class="grid" role="tabpanel" id="plan-panel" aria-labelledby="plan-tab-{tab}">
+    <div class="grid auto-grid" role="tabpanel" id="plan-panel" aria-labelledby="plan-tab-{tab}">
       {#if tab === 'budgets'}
         {#key month}<BudgetsPanel {api} {refs} {month} />{/key}
       {:else if tab === 'goals'}
@@ -86,4 +85,5 @@
       {/if}
     </div>
   {/if}
+  </div>
 </section>

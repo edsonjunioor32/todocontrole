@@ -15,10 +15,10 @@
     "hash-password": "tsx src/auth/hash-password.ts"
   },
   "dependencies": {
-    "@hono/node-server": "^1.19.5",
+    "@hono/node-server": "^2.1.11",
     "@todocontrole/core": "2.0.0",
     "better-sqlite3": "^12.4.1",
-    "drizzle-orm": "^0.44.7",
+    "drizzle-orm": "^0.45.4",
     "hono": "^4.10.4",
     "node-cron": "^4.2.1",
     "ulid": "^3.0.1",

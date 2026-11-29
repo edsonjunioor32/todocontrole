@@ -15,14 +15,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Baixar o repositório
         uses: actions/checkout@v4
+
+      - name: Configurar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Testar o app web
+        run: npm run test -w apps/web
+
+      - name: Construir o app web
+        run: npm run build -w apps/web
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL || 'https://todocontrole.161.153.104.121.sslip.io' }}
 
       - name: Configurar GitHub Pages
         uses: actions/configure-pages@v5
@@ -30,8 +44,15 @@ jobs:
       - name: Preparar artefato
         uses: actions/upload-pages-artifact@v4
         with:
-          path: ./dist
+          path: ./apps/web/dist
 
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Publicar
         id: deployment
         uses: actions/deploy-pages@v4

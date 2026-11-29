@@ -3,6 +3,7 @@
   import { untrack } from 'svelte';
   import { parseMoney } from '@todocontrole/core';
   import AliasEditor from '../components/AliasEditor.svelte';
+  import Icon from '../components/Icon.svelte';
   import Logo from '../components/Logo.svelte';
   import Status from '../components/Status.svelte';
   import { api } from '../lib/session.svelte.ts';
@@ -146,7 +147,14 @@
 </script>
 
 <section class="page" aria-labelledby="reg-title">
-  <Topbar id="reg-title" title="Contas e Cartões" subtitle="Separe e controle seus saldos, cartões, categorias e apelidos" />
+  <Topbar id="reg-title" title="Contas e Cartões" subtitle="Separe e controle seus saldos, cartões, categorias e apelidos">
+    {#if tab === 'people'}
+      <button type="button" class="button primary" onclick={resetForms}>
+        <Icon name="plus" size={16} />
+        <span>Nova pessoa</span>
+      </button>
+    {/if}
+  </Topbar>
   <div class="content">
 
   <div class="tabs" role="tablist" aria-label="Tipo de cadastro">
@@ -324,16 +332,19 @@
           </section>
           <section class="card section">
             <div class="section-heading"><div><h2>Pessoas</h2><p>Participantes das despesas compartilhadas</p></div></div>
-          <div class="account-list">
+          <div class="account-list people-list">
             {#each r.people as p (p.id)}
-              <div class="account-row"><div class="account-main"><Logo name={p.name} color="var(--indigo)" /><div><strong>{p.isSelf ? `${p.name} (eu)` : p.name}</strong><span>{p.pixKey ? `Pix ${p.pixKey}` : 'sem Pix'}{p.defaultCardId ? ` · ${nameOf(r.cards, p.defaultCardId)}` : ''}</span></div></div>
-                <AliasEditor {api} {aliases} entityType="person" entityId={p.id} onchange={load} />
-                <div class="actions wrap">
-                  <button type="button" class="button ghost small" onclick={() => editPerson(p)}>Editar</button>
-                  {#if !p.isSelf}
-                    <button type="button" class="button ghost small danger" onclick={() => remove(p.name, () => api.people.remove(p.id))}>Excluir</button>
-                  {/if}
+              <div class="account-row person-row">
+                <div class="person-row-main">
+                  <div class="account-main"><Logo name={p.name} color="var(--indigo)" /><div><strong>{p.isSelf ? `${p.name} (eu)` : p.name}</strong><span>{p.pixKey ? `Pix ${p.pixKey}` : 'sem Pix'}{p.defaultCardId ? ` · ${nameOf(r.cards, p.defaultCardId)}` : ''}</span></div></div>
+                  <div class="actions wrap">
+                    <button type="button" class="button ghost small" onclick={() => editPerson(p)}>Editar</button>
+                    {#if !p.isSelf}
+                      <button type="button" class="button ghost small danger" onclick={() => remove(p.name, () => api.people.remove(p.id))}>Excluir</button>
+                    {/if}
+                  </div>
                 </div>
+                <div class="person-row-aliases"><AliasEditor {api} {aliases} entityType="person" entityId={p.id} onchange={load} /></div>
               </div>
             {/each}
           </div>

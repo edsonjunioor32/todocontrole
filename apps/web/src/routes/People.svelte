@@ -2,6 +2,8 @@
   import Topbar from '../components/Topbar.svelte';
   import { untrack } from 'svelte';
   import { parseMoney } from '@todocontrole/core';
+  import Icon from '../components/Icon.svelte';
+  import Modal from '../components/Modal.svelte';
   import Status from '../components/Status.svelte';
   import { api } from '../lib/session.svelte.ts';
   import {
@@ -31,6 +33,9 @@
   let payDate = $state(today());
   let payAccount = $state('');
   let billingText = $state('');
+  let creating = $state(false);
+  let newPersonName = $state('');
+  let newPersonPix = $state('');
 
   async function load() {
     loading = true;
@@ -122,10 +127,41 @@
       actionError = 'Não foi possível copiar; selecione o texto manualmente.';
     }
   }
+
+  function startCreate() {
+    newPersonName = '';
+    newPersonPix = '';
+    actionError = null;
+    creating = true;
+  }
+
+  async function submitPerson(e: SubmitEvent) {
+    e.preventDefault();
+    const name = newPersonName.trim();
+    if (!name) return void (actionError = 'Informe o nome da pessoa.');
+    try {
+      const person = await api.people.create({
+        name,
+        pixKey: newPersonPix.trim() || null,
+        defaultCardId: null,
+      });
+      personId = person.id;
+      creating = false;
+      msg = 'Pessoa adicionada.';
+      await load();
+    } catch (err) {
+      actionError = errorMessage(err);
+    }
+  }
 </script>
 
 <section class="page" aria-labelledby="people-title">
-  <Topbar id="people-title" title="Pessoas e Recebíveis" subtitle="Quem deve o quê e os acertos pendentes" />
+  <Topbar id="people-title" title="Pessoas e Recebíveis" subtitle="Quem deve o quê e os acertos pendentes">
+    <button type="button" class="button primary" onclick={startCreate}>
+      <Icon name="plus" size={16} />
+      <span>Nova pessoa</span>
+    </button>
+  </Topbar>
   <div class="content">
 
   <Status
@@ -135,6 +171,9 @@
     emptyText="Cadastre pessoas em Cadastros para dividir gastos."
     onretry={load}
   />
+
+  {#if msg}<p class="ok-text" role="status">{msg}</p>{/if}
+  {#if actionError && !paying && !billingText && !creating}<p class="error-text" role="alert">{actionError}</p>{/if}
 
   {#if !loading && !error && refs && others.length > 0}
     <div class="chips" role="group" aria-label="Pessoa">
@@ -153,8 +192,7 @@
       {/each}
     </div>
 
-    {#if msg}<p class="ok-text" role="status">{msg}</p>{/if}
-    {#if actionError}<p class="error-text" role="alert">{actionError}</p>{/if}
+    {#if actionError && !creating}<p class="error-text" role="alert">{actionError}</p>{/if}
 
     <div class="grid summary-grid three-column">
       <article class="card summary-card net-balance">
@@ -263,3 +301,23 @@
   {/if}
   </div>
 </section>
+
+{#if creating}
+  <Modal title="Nova pessoa" subtitle="Cadastre alguém para dividir despesas e acompanhar recebíveis" onclose={() => (creating = false)}>
+    <form class="form" onsubmit={submitPerson}>
+      <label class="field">
+        <span>Nome</span>
+        <input bind:value={newPersonName} maxlength="80" autocomplete="name" placeholder="Ex.: Maria" required />
+      </label>
+      <label class="field">
+        <span>Chave Pix <small>(opcional)</small></span>
+        <input bind:value={newPersonPix} maxlength="140" placeholder="CPF, e-mail ou telefone" />
+      </label>
+      {#if actionError}<p class="error-text" role="alert">{actionError}</p>{/if}
+      <div class="actions">
+        <button type="button" class="button ghost" onclick={() => (creating = false)}>Cancelar</button>
+        <button type="submit" class="button primary"><Icon name="plus" size={16} /> Salvar pessoa</button>
+      </div>
+    </form>
+  </Modal>
+{/if}

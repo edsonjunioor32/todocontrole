@@ -2,6 +2,7 @@ export type RouteName =
   | 'home'
   | 'transactions'
   | 'invoices'
+  | 'charts'
   | 'planning'
   | 'reports'
   | 'people'
@@ -27,6 +28,7 @@ export const ROUTES: { name: RouteName; label: string; icon: RouteIcon }[] = [
   { name: 'registry', label: 'Contas e Cartões', icon: 'accounts' },
   { name: 'invoices', label: 'Faturas', icon: 'credit-card' },
   { name: 'reports', label: 'Relatórios', icon: 'reports' },
+  { name: 'charts', label: 'Gráficos', icon: 'reports' },
   { name: 'people', label: 'Pessoas', icon: 'people' },
   { name: 'telegram', label: 'Telegram', icon: 'people' },
   { name: 'settings', label: 'Configurações', icon: 'more' },

@@ -9,8 +9,10 @@
   interface Props {
     title: string;
     slices: Slice[];
+    centerValue?: string;
+    centerLabel?: string;
   }
-  let { title, slices }: Props = $props();
+  let { title, slices, centerValue = '', centerLabel = '' }: Props = $props();
 
   const R = 40;
   const C = 2 * Math.PI * R;
@@ -28,7 +30,7 @@
 </script>
 
 <figure class="chart donut-chart">
-  <figcaption class="chart-title">{title}</figcaption>
+  {#if title}<figcaption class="chart-title">{title}</figcaption>{/if}
   <div class="category-layout donut-body">
     <svg viewBox="0 0 100 100" width="120" height="120" aria-hidden="true" focusable="false">
       <circle cx="50" cy="50" r={R} fill="none" stroke="var(--panel-3)" stroke-width="14" />
@@ -45,6 +47,10 @@
           transform="rotate(-90 50 50)"
         />
       {/each}
+      {#if centerValue}
+        <text x="50" y="47" text-anchor="middle" class="donut-center-value">{centerValue}</text>
+        {#if centerLabel}<text x="50" y="59" text-anchor="middle" class="donut-center-label">{centerLabel}</text>{/if}
+      {/if}
     </svg>
     <ul class="legend">
       {#each slices as s (s.label)}

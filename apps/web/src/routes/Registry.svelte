@@ -203,14 +203,19 @@
             <div class="account-list">
               {#if r.accounts.length === 0}<div class="empty">Nenhuma conta cadastrada.</div>{/if}
               {#each r.accounts as a (a.id)}
-                <div class="account-row">
-                  <div class="account-main"><Logo name={a.name} color={a.color} /><div><strong>{a.name}</strong><span>{ACCOUNT_TYPE_LABEL[a.type]} · inicial {formatBRL(a.openingBalanceCents)}</span></div></div>
-                  <div class="row-value"><strong>{formatBRL(a.openingBalanceCents)}</strong><span>saldo inicial</span></div>
-                  <div class="actions wrap">
-                    <button type="button" class="button ghost small" onclick={() => editAccount(a)}>Editar</button>
-                    <button type="button" class="button ghost small danger" onclick={() => remove(a.name, () => api.accounts.remove(a.id))}>Excluir</button>
+                <div class="account-row registry-account-row">
+                  <div class="registry-account-head">
+                    <div class="account-main"><Logo name={a.name} color={a.color} /><div><strong>{a.name}</strong><span>{ACCOUNT_TYPE_LABEL[a.type]} · inicial {formatBRL(a.openingBalanceCents)}</span></div></div>
+                    <div class="row-value registry-account-value"><strong>{formatBRL(a.openingBalanceCents)}</strong><span>saldo inicial</span></div>
                   </div>
-                  <AliasEditor {api} {aliases} entityType="account" entityId={a.id} onchange={load} />
+                  <div class="registry-account-meta">
+                    <span>{ACCOUNT_TYPE_LABEL[a.type]} · conta cadastrada</span>
+                    <div class="actions wrap">
+                      <button type="button" class="button ghost small" onclick={() => editAccount(a)}>Editar</button>
+                      <button type="button" class="button ghost small danger" onclick={() => remove(a.name, () => api.accounts.remove(a.id))}>Excluir</button>
+                    </div>
+                  </div>
+                  <div class="registry-account-aliases"><AliasEditor {api} {aliases} entityType="account" entityId={a.id} onchange={load} /></div>
                 </div>
               {/each}
             </div>

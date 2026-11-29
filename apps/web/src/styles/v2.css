@@ -506,6 +506,68 @@ input[aria-invalid='true'] {
   grid-column: 2;
   margin: 0;
 }
+.registry-account-row {
+  display: grid;
+  gap: 14px;
+  align-items: stretch;
+  padding: 18px;
+}
+.registry-account-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  min-width: 0;
+}
+.registry-account-head .account-main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.registry-account-value {
+  flex: 0 0 auto;
+}
+.registry-account-value strong {
+  font-size: 16px;
+}
+.registry-account-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.registry-account-meta > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.registry-account-meta .actions {
+  flex-shrink: 0;
+}
+.registry-account-aliases {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.registry-account-aliases .aliases {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+}
+.registry-account-aliases .inline-form {
+  min-width: 0;
+}
+.registry-account-aliases .inline-form input {
+  flex: 1 1 auto;
+  max-width: none;
+  min-width: 0;
+}
+.registry-account-aliases .error-text {
+  grid-column: 2;
+  margin: 0;
+}
 .button.block {
   width: 100%;
 }
@@ -1238,6 +1300,35 @@ input.month-select {
     grid-column: 1;
   }
   .credit-card-aliases .inline-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .registry-account-head {
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .registry-account-value strong {
+    font-size: 14px;
+  }
+  .registry-account-meta {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .registry-account-meta > span {
+    white-space: normal;
+  }
+  .registry-account-meta .actions {
+    align-self: flex-end;
+  }
+  .registry-account-aliases .aliases {
+    grid-template-columns: 1fr;
+  }
+  .registry-account-aliases .inline-form,
+  .registry-account-aliases .error-text {
+    grid-column: 1;
+  }
+  .registry-account-aliases .inline-form {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
   }

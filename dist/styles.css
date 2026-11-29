@@ -2170,3 +2170,213 @@ input[type="checkbox"] {
   transform: scale(1.06);
   border-color: var(--line-strong);
 }
+
+
+/* ==========================================================================
+   DEBOUNCE OFFICIAL BRAND LOGOS (https://logo.debounce.com/)
+   ========================================================================== */
+
+.account-badge.badge-logo, 
+.card-badge.badge-logo {
+  background: #FFFFFF !important;
+  padding: 6px !important;
+  border-radius: 14px !important;
+  border: 1px solid rgba(255, 255, 255, 0.25) !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25), inset 0 1px 1px rgba(255, 255, 255, 0.8) !important;
+  position: relative !important;
+  overflow: visible !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+[data-theme="light"] .account-badge.badge-logo,
+[data-theme="light"] .card-badge.badge-logo {
+  background: #FFFFFF !important;
+  border: 1px solid rgba(15, 23, 42, 0.12) !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08) !important;
+}
+
+.brand-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+  display: block;
+  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.account-row:hover .brand-logo-img,
+.card-row:hover .brand-logo-img {
+  transform: scale(1.08);
+}
+
+.card-brand-corner {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 24px;
+  height: 16px;
+  object-fit: contain;
+  background: #FFFFFF;
+  border-radius: 4px;
+  padding: 1.5px 2px;
+  border: 1px solid rgba(0, 0, 0, 0.16);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  z-index: 3;
+}
+
+.provider-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+
+.provider-badge {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  border-radius: 12px;
+  background: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  flex-shrink: 0;
+}
+
+[data-theme="light"] .provider-badge {
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+
+.provider-badge img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+/* ==========================================================================
+   INTERACTIVE ANALYTICAL DRILL-DOWN SYSTEM
+   ========================================================================== */
+
+.clickable-analytical {
+  cursor: pointer !important;
+  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s ease, border-color 0.2s ease !important;
+  position: relative !important;
+}
+
+.clickable-analytical:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28) !important;
+}
+
+.analytical-hint {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  opacity: 0.85;
+  letter-spacing: -0.01em;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  transition: opacity 0.2s, transform 0.2s;
+}
+
+.clickable-analytical:hover .analytical-hint {
+  opacity: 1;
+  transform: translateX(2px);
+}
+
+.analytical-chevron {
+  margin-left: auto;
+  font-size: 20px;
+  color: var(--text-muted);
+  opacity: 0.6;
+  font-weight: 300;
+  transition: transform 0.2s, color 0.2s;
+}
+
+.clickable-analytical:hover .analytical-chevron {
+  color: var(--text);
+  transform: translateX(3px);
+  opacity: 1;
+}
+
+.analytics-kpi-card {
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  margin-bottom: 20px;
+  text-align: center;
+}
+
+.analytics-kpi-label {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.analytics-kpi-val {
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  margin-bottom: 6px;
+}
+
+.analytics-kpi-sub {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.analytics-account-card {
+  padding: 16px;
+  border-radius: var(--radius-md);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  margin-bottom: 12px;
+  transition: border-color 0.2s;
+}
+
+.analytics-account-card:hover {
+  border-color: var(--line-strong);
+}
+
+.analytics-account-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.analytics-math-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 10px 12px;
+  background: var(--panel);
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  color: var(--text-muted);
+  border: 1px solid var(--line);
+  margin-bottom: 12px;
+}
+
+.analytics-math-row span strong {
+  color: var(--text);
+}
+
+.analytics-account-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}

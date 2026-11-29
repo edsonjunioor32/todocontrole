@@ -54,3 +54,4 @@ Webhook:
 https://todo-controle-telegram.edsonjunioor32.workers.dev/telegram/webhook
 
 Esse Worker e o banco D1 pertencem à sua conta Cloudflare e permanecem separados do serviço de vagas. Use um segundo bot criado no BotFather e configure os segredos nele.
+

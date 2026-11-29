@@ -61,102 +61,108 @@
     return icons[name] || icons['dashboard'];
   }
 
-  /* ==========================================================================
-     CUSTOM BRANDED BADGES FOR INSTITUTIONS & CREDIT CARDS
+    /* ==========================================================================
+     DEBOUNCE OFFICIAL LOGO & BADGE SYSTEM (https://logo.debounce.com/{domain})
      ========================================================================== */
+  function institutionDomain(name, institution, type) {
+    var text = ((name || '') + ' ' + (institution || '') + ' ' + (type || '')).toLowerCase();
+    if (text.indexOf('nubank') >= 0 || text.indexOf('roxinho') >= 0 || text.indexOf('ultravioleta') >= 0) return 'nubank.com.br';
+    if (text.indexOf('xp') >= 0 || text.indexOf('xpi') >= 0) return 'xpi.com.br';
+    if (text.indexOf('itau') >= 0 || text.indexOf('itaú') >= 0) return 'itau.com.br';
+    if (text.indexOf('bradesco') >= 0) return 'bradesco.com.br';
+    if (text.indexOf('banco do brasil') >= 0 || text.indexOf('bb') >= 0) return 'bb.com.br';
+    if (text.indexOf('santander') >= 0) return 'santander.com.br';
+    if (text.indexOf('caixa') >= 0 || text.indexOf('cef') >= 0) return 'caixa.gov.br';
+    if (text.indexOf('inter') >= 0) return 'inter.co';
+    if (text.indexOf('c6') >= 0) return 'c6bank.com.br';
+    if (text.indexOf('btg') >= 0) return 'btgpactual.com';
+    if (text.indexOf('mercado pago') >= 0 || text.indexOf('mercadopago') >= 0) return 'mercadopago.com.br';
+    if (text.indexOf('picpay') >= 0) return 'picpay.com';
+    if (text.indexOf('pagbank') >= 0 || text.indexOf('pagseguro') >= 0) return 'pagbank.com.br';
+    if (text.indexOf('safra') >= 0) return 'safra.com.br';
+    if (text.indexOf('sicredi') >= 0) return 'sicredi.com.br';
+    if (text.indexOf('sicoob') >= 0) return 'sicoob.com.br';
+    if (text.indexOf('neon') >= 0) return 'neon.com.br';
+    if (text.indexOf('next') >= 0) return 'next.me';
+    if (text.indexOf('nomad') >= 0) return 'nomadglobal.com';
+    if (text.indexOf('wise') >= 0) return 'wise.com';
+    if (text.indexOf('revolut') >= 0) return 'revolut.com';
+    if (text.indexOf('rico') >= 0) return 'rico.com.vc';
+    if (text.indexOf('clear') >= 0) return 'clear.com.br';
+    if (text.indexOf('modal') >= 0) return 'modalmais.com.br';
+    if (text.indexOf('pan') >= 0) return 'bancopan.com.br';
+    if (text.indexOf('selic') >= 0 || text.indexOf('tesouro') >= 0) return 'tesourodireto.com.br';
+    if (text.indexOf('b3') >= 0) return 'b3.com.br';
+    if (text.indexOf('binance') >= 0) return 'binance.com';
+    if (text.indexOf('coinbase') >= 0) return 'coinbase.com';
+
+    var domainMatch = text.match(/([a-z0-9-]+\.(?:com\.br|com|co|io|org|net|gov\.br|ai|me|vc))/i);
+    if (domainMatch) return domainMatch[1];
+    return null;
+  }
+
+  function cardBrandDomain(brand, name) {
+    var text = ((brand || '') + ' ' + (name || '')).toLowerCase();
+    if (text.indexOf('visa') >= 0) return 'visa.com';
+    if (text.indexOf('mastercard') >= 0 || text.indexOf('master') >= 0) return 'mastercard.com';
+    if (text.indexOf('elo') >= 0) return 'elo.com.br';
+    if (text.indexOf('american express') >= 0 || text.indexOf('amex') >= 0) return 'americanexpress.com';
+    if (text.indexOf('hipercard') >= 0) return 'hipercard.com.br';
+    if (text.indexOf('diners') >= 0) return 'dinersclub.com';
+    return null;
+  }
+
   function renderAccountBadge(account) {
-    var name = (account.name || '').toLowerCase();
-    var inst = (account.institution || '').toLowerCase();
-    var type = (account.type || '').toLowerCase();
+    var domain = institutionDomain(account.name, account.institution, account.type);
+    var label = esc(account.institution || account.name || 'Conta');
 
-    // Nubank
-    if (name.indexOf('nubank') >= 0 || inst.indexOf('nubank') >= 0) {
-      return '<div class="account-badge badge-nubank" title="Nubank">' +
-        '<svg width="24" height="24" viewBox="0 0 28 28" fill="none">' +
-          '<path d="M7 19V9l7 10V9" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>' +
-          '<path d="M21 9v10c0 1.1-.9 2-2 2h-1c-1.1 0-2-.9-2-2V9" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round"/>' +
-        '</svg>' +
+    if (domain) {
+      return '<div class="account-badge badge-logo" title="' + label + '">' +
+        '<img class="brand-logo-img" src="https://logo.debounce.com/' + encodeURIComponent(domain) + '" alt="' + label + '" loading="lazy" onerror="this.style.display=\'none\'; if(this.nextElementSibling) this.nextElementSibling.style.display=\'flex\';" />' +
+        '<div class="badge-fallback" style="display:none; width:100%; height:100%; align-items:center; justify-content:center; background:' + esc(account.color || 'var(--accent)') + ';">' +
+          '<svg width="22" height="22" viewBox="0 0 28 28" fill="none"><path d="M4 23h20M4 11h20M6 11v9M10 11v9M18 11v9M22 11v9M14 4 3 9h22L14 4z" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+        '</div>' +
       '</div>';
     }
 
-    // XP Investimentos
-    if (name.indexOf('xp') >= 0 || inst.indexOf('xp') >= 0) {
-      return '<div class="account-badge badge-xp" title="XP">' +
-        '<svg width="24" height="24" viewBox="0 0 28 28" fill="none">' +
-          '<path d="M6 6l16 16M22 6L6 22" stroke="#FFD700" stroke-width="3" stroke-linecap="round"/>' +
-          '<circle cx="14" cy="14" r="3" fill="#00E5FF"/>' +
-        '</svg>' +
-      '</div>';
-    }
-
-    // Reserva / Selic / Tesouro / Investimento
-    if (name.indexOf('reserva') >= 0 || inst.indexOf('selic') >= 0 || inst.indexOf('tesouro') >= 0 || type.indexOf('investimento') >= 0) {
-      return '<div class="account-badge badge-vault" title="Reserva / Investimento">' +
-        '<svg width="24" height="24" viewBox="0 0 28 28" fill="none">' +
-          '<rect x="3.5" y="4.5" width="21" height="19" rx="3.5" fill="rgba(255,255,255,0.18)" stroke="#A7F3D0" stroke-width="2"/>' +
-          '<circle cx="14" cy="14" r="5" stroke="#34D399" stroke-width="2"/>' +
-          '<circle cx="14" cy="14" r="2" fill="#34D399"/>' +
-          '<path d="M14 7v2M14 19v2M7 14h2M19 14h2" stroke="#A7F3D0" stroke-width="2" stroke-linecap="round"/>' +
-        '</svg>' +
-      '</div>';
-    }
-
-    // Inter
-    if (name.indexOf('inter') >= 0 || inst.indexOf('inter') >= 0) {
-      return '<div class="account-badge badge-inter" title="Banco Inter">' +
-        '<svg width="24" height="24" viewBox="0 0 28 28" fill="none">' +
-          '<path d="M6 7h4v14H6zM13 11h4v10h-4zM20 14h2v7h-2z" fill="#FFFFFF"/>' +
-        '</svg>' +
-      '</div>';
-    }
-
-    // Carteira / Dinheiro físico
-    if (name.indexOf('carteira') >= 0 || inst.indexOf('dinheiro') >= 0 || type.indexOf('carteira') >= 0) {
+    var text = ((account.name || '') + ' ' + (account.institution || '') + ' ' + (account.type || '')).toLowerCase();
+    if (text.indexOf('carteira') >= 0 || text.indexOf('dinheiro') >= 0) {
       return '<div class="account-badge badge-wallet" title="Carteira">' +
-        '<svg width="24" height="24" viewBox="0 0 28 28" fill="none">' +
-          '<path d="M23 8V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2" stroke="#FFFFFF" stroke-width="2"/>' +
-          '<rect x="14" y="10" width="10" height="8" rx="2" fill="#FDE68A" stroke="#FFFFFF" stroke-width="1.8"/>' +
-          '<circle cx="19" cy="14" r="1.5" fill="#92400E"/>' +
-        '</svg>' +
+        '<svg width="24" height="24" viewBox="0 0 28 28" fill="none"><path d="M23 8V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2" stroke="#FFFFFF" stroke-width="2"/><rect x="14" y="10" width="10" height="8" rx="2" fill="#FDE68A" stroke="#FFFFFF" stroke-width="1.8"/><circle cx="19" cy="14" r="1.5" fill="#92400E"/></svg>' +
       '</div>';
     }
 
-    // Default Bank Crest
-    return '<div class="account-badge badge-bank" style="background:' + esc(account.color || 'linear-gradient(135deg, #0284C7, #0369A1)') + '" title="' + esc(account.name) + '">' +
-      '<svg width="24" height="24" viewBox="0 0 28 28" fill="none">' +
-        '<path d="M4 23h20M4 11h20M6 11v9M10 11v9M18 11v9M22 11v9M14 4 3 9h22L14 4z" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
-      '</svg>' +
+    return '<div class="account-badge badge-bank" style="background:' + esc(account.color || 'linear-gradient(135deg, #0284C7, #0369A1)') + '" title="' + label + '">' +
+      '<svg width="24" height="24" viewBox="0 0 28 28" fill="none"><path d="M4 23h20M4 11h20M6 11v9M10 11v9M18 11v9M22 11v9M14 4 3 9h22L14 4z" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
     '</div>';
   }
 
   function renderCardBadge(card) {
-    var name = (card.name || '').toLowerCase();
-    var brand = (card.brand || '').toLowerCase();
+    var bankDomain = institutionDomain(card.name, card.brand, '');
+    var brandDomain = cardBrandDomain(card.brand, card.name);
+    var label = esc(card.name || 'Cartão');
 
-    var badgeClass = 'badge-card-default';
-    var chipColor = '#FBBF24';
-    var waveColor = 'rgba(255,255,255,0.75)';
+    if (bankDomain || brandDomain) {
+      var mainDomain = bankDomain || brandDomain;
+      var cornerBadge = (bankDomain && brandDomain)
+        ? '<img class="card-brand-corner" src="https://logo.debounce.com/' + encodeURIComponent(brandDomain) + '" alt="' + esc(card.brand || 'Bandeira') + '" loading="lazy" title="' + esc(card.brand || 'Bandeira') + '" onerror="this.style.display=\'none\';" />'
+        : '';
 
-    if (name.indexOf('nubank') >= 0 || name.indexOf('ultravioleta') >= 0) {
-      badgeClass = 'badge-card-nubank';
-      chipColor = '#E9D5FF';
-    } else if (name.indexOf('xp') >= 0 || name.indexOf('infinite') >= 0) {
-      badgeClass = 'badge-card-xp';
-      chipColor = '#38BDF8';
-    } else if (name.indexOf('inter') >= 0 || name.indexOf('black') >= 0) {
-      badgeClass = 'badge-card-inter';
-      chipColor = '#FDE68A';
-    } else if (name.indexOf('c6') >= 0) {
-      badgeClass = 'badge-card-c6';
-      chipColor = '#E2E8F0';
+      return '<div class="card-badge badge-logo" title="' + label + '">' +
+        '<img class="brand-logo-img" src="https://logo.debounce.com/' + encodeURIComponent(mainDomain) + '" alt="' + label + '" loading="lazy" onerror="this.style.display=\'none\'; if(this.nextElementSibling) this.nextElementSibling.style.display=\'flex\';" />' +
+        cornerBadge +
+        '<div class="badge-fallback" style="display:none; width:100%; height:100%; align-items:center; justify-content:center; background:' + esc(card.color || 'var(--indigo)') + ';">' +
+          '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></svg>' +
+        '</div>' +
+      '</div>';
     }
 
-    return '<div class="card-badge ' + badgeClass + '" title="' + esc(card.name) + '">' +
+    return '<div class="card-badge badge-card-default" style="background:' + esc(card.color || 'var(--indigo)') + '" title="' + label + '">' +
       '<svg width="26" height="26" viewBox="0 0 32 32" fill="none">' +
         '<rect x="2" y="5" width="28" height="22" rx="3.5" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.3)" stroke-width="1.2"/>' +
-        '<rect x="5.5" y="8.5" width="6.5" height="5.5" rx="1.5" fill="' + chipColor + '" stroke="rgba(0,0,0,0.2)" stroke-width="0.8"/>' +
+        '<rect x="5.5" y="8.5" width="6.5" height="5.5" rx="1.5" fill="#FBBF24" stroke="rgba(0,0,0,0.2)" stroke-width="0.8"/>' +
         '<path d="M8.75 8.5v5.5M5.5 11.25h6.5" stroke="rgba(0,0,0,0.35)" stroke-width="0.7"/>' +
-        '<path d="M23 8c1.6 1.6 1.6 4.4 0 6M25 6c2.7 2.7 2.7 7.3 0 10" stroke="' + waveColor + '" stroke-width="1.6" stroke-linecap="round"/>' +
+        '<path d="M23 8c1.6 1.6 1.6 4.4 0 6M25 6c2.7 2.7 2.7 7.3 0 10" stroke="rgba(255,255,255,0.75)" stroke-width="1.6" stroke-linecap="round"/>' +
         '<rect x="5.5" y="18" width="14" height="2" rx="1" fill="rgba(255,255,255,0.85)"/>' +
         '<rect x="5.5" y="22" width="9" height="1.6" rx="0.8" fill="rgba(255,255,255,0.5)"/>' +
         '<circle cx="22.5" cy="21.5" r="3.2" fill="rgba(255,255,255,0.45)"/>' +
@@ -665,7 +671,7 @@
   }
 
   function accountMarkup(account) {
-    return '<div class="account-row">' +
+    return '<div class="account-row clickable-analytical" data-analytics="account" data-id="' + account.id + '" title="Clique para ver o extrato analítico desta conta">' +
       '<div class="account-main">' +
         renderAccountBadge(account) +
         '<div>' +
@@ -673,9 +679,12 @@
           '<span>' + esc(account.institution || account.type || 'Conta') + '</span>' +
         '</div>' +
       '</div>' +
-      '<div class="row-value">' +
-        '<strong>' + money(accountBalance(account.id)) + '</strong>' +
-        '<span>saldo disponível</span>' +
+      '<div style="display:flex; align-items:center; gap:10px">' +
+        '<div class="row-value">' +
+          '<strong>' + money(accountBalance(account.id)) + '</strong>' +
+          '<span style="display:flex; align-items:center; gap:3px; justify-content:flex-end">saldo disponível <span class="analytical-hint" style="font-size:10px">Extrato ↗</span></span>' +
+        '</div>' +
+        '<button class="icon-button danger" data-action="delete-account" data-id="' + account.id + '" title="Excluir conta ' + esc(account.name) + '" aria-label="Excluir conta">' + svgIcon('trash', 15) + '</button>' +
       '</div>' +
     '</div>';
   }
@@ -683,7 +692,7 @@
   function cardMarkup(card) {
     var bill = cardBill(card.id, state.selectedMonth);
     var percentage = card.limit ? clamp(bill / card.limit * 100, 0, 100) : 0;
-    return '<div class="card-row" style="display:flex; flex-direction:column; align-items:stretch">' +
+    return '<div class="card-row clickable-analytical" data-analytics="card" data-id="' + card.id + '" title="Clique para ver a fatura analítica deste cartão" style="display:flex; flex-direction:column; align-items:stretch">' +
       '<div style="display:flex; align-items:center; justify-content:space-between; width:100%">' +
         '<div class="card-main">' +
           renderCardBadge(card) +
@@ -694,15 +703,15 @@
         '</div>' +
         '<div class="row-value">' +
           '<strong class="' + (bill > card.limit ? 'negative' : '') + '">' + money(bill) + '</strong>' +
-          '<span>fatura atual</span>' +
+          '<span style="display:flex; align-items:center; gap:3px; justify-content:flex-end">fatura atual <span class="analytical-hint" style="font-size:10px">Fatura ↗</span></span>' +
         '</div>' +
       '</div>' +
       '<div class="progress ' + (percentage > 85 ? 'red' : 'indigo') + '" style="margin-top:14px">' +
         '<span style="width:' + percentage + '%"></span>' +
       '</div>' +
-      '<div class="budget-meta" style="margin-top:8px">' +
-        '<span>Limite: ' + money(card.limit) + '</span>' +
-        '<span>' + Math.round(percentage) + '% utilizado</span>' +
+      '<div class="budget-meta" style="margin-top:8px; display:flex; align-items:center; justify-content:space-between">' +
+        '<span>Limite: ' + money(card.limit) + ' (' + Math.round(percentage) + '% usado)</span>' +
+        '<button class="icon-button danger" data-action="delete-card" data-id="' + card.id + '" title="Excluir cartão ' + esc(card.name) + '" aria-label="Excluir cartão">' + svgIcon('trash', 14) + '</button>' +
       '</div>' +
     '</div>';
   }
@@ -777,61 +786,76 @@
     return renderTopbar('Visão Geral', 'Resumo consolidado do seu mês financeiro') +
       '<div class="content">' +
         '<div class="grid summary-grid">' +
-          '<div class="card summary-card net-balance">' +
+          '<div class="card summary-card net-balance clickable-analytical" data-analytics="balance" title="Clique para ver a origem analítica do saldo consolidado">' +
             '<div class="summary-card-header">' +
               '<span class="label">Saldo Consolidado</span>' +
               '<span class="summary-card-badge">' + svgIcon('wallet-vault', 18) + '</span>' +
             '</div>' +
             '<div class="value ' + (data.balance < 0 ? 'negative' : 'positive') + '">' + money(data.balance) + '</div>' +
-            '<div class="helper">' + svgIcon('check', 13) + ' Total em contas e reservas</div>' +
+            '<div class="helper" style="display:flex; justify-content:space-between; align-items:center">' +
+              '<span>' + svgIcon('check', 13) + ' Total em contas</span>' +
+              '<span class="analytical-hint">Ver analítico ↗</span>' +
+            '</div>' +
           '</div>' +
-          '<div class="card summary-card income">' +
+          '<div class="card summary-card income clickable-analytical" data-analytics="income" title="Clique para ver a origem analítica das receitas">' +
             '<div class="summary-card-header">' +
               '<span class="label">Receitas do Mês</span>' +
               '<span class="summary-card-badge" style="color:var(--green)">' + svgIcon('income-surge', 18) + '</span>' +
             '</div>' +
             '<div class="value positive">' + money(data.income) + '</div>' +
-            '<div class="helper">' + svgIcon('income', 13) + ' Total de entradas</div>' +
+            '<div class="helper" style="display:flex; justify-content:space-between; align-items:center">' +
+              '<span>' + svgIcon('income', 13) + ' Total de entradas</span>' +
+              '<span class="analytical-hint">Ver analítico ↗</span>' +
+            '</div>' +
           '</div>' +
-          '<div class="card summary-card expense">' +
+          '<div class="card summary-card expense clickable-analytical" data-analytics="expense" title="Clique para ver a origem analítica das despesas">' +
             '<div class="summary-card-header">' +
               '<span class="label">Despesas do Mês</span>' +
               '<span class="summary-card-badge" style="color:var(--red)">' + svgIcon('expense-burn', 18) + '</span>' +
             '</div>' +
             '<div class="value negative">' + money(data.expense) + '</div>' +
-            '<div class="helper">' + svgIcon('expense', 13) + ' Total de saídas</div>' +
+            '<div class="helper" style="display:flex; justify-content:space-between; align-items:center">' +
+              '<span>' + svgIcon('expense', 13) + ' Total de saídas</span>' +
+              '<span class="analytical-hint">Ver analítico ↗</span>' +
+            '</div>' +
           '</div>' +
-          '<div class="card summary-card limit">' +
+          '<div class="card summary-card limit clickable-analytical" data-analytics="monthly" title="Clique para ver o balanço analítico do mês">' +
             '<div class="summary-card-header">' +
               '<span class="label">Balanço do Mês</span>' +
               '<span class="summary-card-badge" style="color:var(--teal)">' + svgIcon('balance-scale', 18) + '</span>' +
             '</div>' +
             '<div class="value ' + (data.monthly < 0 ? 'negative' : 'positive') + '">' + money(data.monthly) + '</div>' +
-            '<div class="helper">' + data.transactions.length + ' lançamentos registrados</div>' +
+            '<div class="helper" style="display:flex; justify-content:space-between; align-items:center">' +
+              '<span>' + data.transactions.length + ' lançamentos</span>' +
+              '<span class="analytical-hint">Ver analítico ↗</span>' +
+            '</div>' +
           '</div>' +
         '</div>' +
 
         '<div class="grid alert-grid" style="margin-bottom:24px">' +
-          '<div class="alert-card">' +
+          '<div class="alert-card clickable-analytical" data-analytics="pending" title="Clique para ver os lançamentos pendentes">' +
             '<span class="alert-icon red">' + svgIcon('pending-alert', 24) + '</span>' +
             '<div>' +
               '<strong>' + money(data.pending) + '</strong>' +
               '<span>Lançamentos pendentes de confirmação</span>' +
             '</div>' +
+            '<span class="analytical-chevron">›</span>' +
           '</div>' +
-          '<div class="alert-card">' +
+          '<div class="alert-card clickable-analytical" data-analytics="bills" title="Clique para ver as contas a pagar">' +
             '<span class="alert-icon teal">' + svgIcon('bill-alert', 24) + '</span>' +
             '<div>' +
               '<strong>' + money(data.openBills) + '</strong>' +
               '<span>Contas a pagar neste mês</span>' +
             '</div>' +
+            '<span class="analytical-chevron">›</span>' +
           '</div>' +
-          '<div class="alert-card">' +
+          '<div class="alert-card clickable-analytical" data-analytics="cards" title="Clique para ver as faturas dos cartões">' +
             '<span class="alert-icon yellow">' + svgIcon('card-alert', 24) + '</span>' +
             '<div>' +
               '<strong>' + state.cards.filter(function (card) { return cardBill(card.id, state.selectedMonth) > 0; }).length + ' cartões ativos</strong>' +
               '<span>Faturas com lançamentos no período</span>' +
             '</div>' +
+            '<span class="analytical-chevron">›</span>' +
           '</div>' +
         '</div>' +
 
@@ -876,7 +900,7 @@
               '<div class="donut" style="background:conic-gradient(' + stops.join(',') + ')"></div>' +
               '<div class="legend">' +
                 (categories.length ? categories.slice(0, 6).map(function (row) {
-                  return '<div class="legend-row">' +
+                  return '<div class="legend-row clickable-analytical" data-analytics="category" data-id="' + row.category.id + '" title="Clique para ver os lançamentos desta categoria">' +
                     '<span class="legend-label">' +
                       '<i class="legend-dot" style="background:' + esc(row.category.color) + '"></i>' +
                       esc(row.category.name) +
@@ -902,7 +926,7 @@
                     var category = categoryById(budget.categoryId);
                     var used = categoryExpense(state.selectedMonth, budget.categoryId);
                     var pct = budget.amount ? clamp(used / budget.amount * 100, 0, 100) : 0;
-                    return '<div class="budget-row">' +
+                    return '<div class="budget-row clickable-analytical" data-analytics="budget" data-id="' + budget.id + '" title="Clique para ver os lançamentos deste orçamento">' +
                       '<div class="budget-row-top">' +
                         '<strong>' + esc(category ? category.name : 'Sem categoria') + '</strong>' +
                         '<span>' + money(used) + ' / ' + money(budget.amount) + '</span>' +
@@ -1108,7 +1132,10 @@
                 '<h2>Instituições e Carteiras</h2>' +
                 '<p>' + state.accounts.length + ' contas monitoradas</p>' +
               '</div>' +
-              '<button class="button primary small" data-action="open-account">' + svgIcon('plus', 14) + ' Nova Conta</button>' +
+              '<div class="section-actions">' +
+                '<button class="button small outline" data-action="zero-all-balances" title="Zerar saldos iniciais de todas as contas">Zerar Saldos</button>' +
+                '<button class="button primary small" data-action="open-account">' + svgIcon('plus', 14) + ' Nova Conta</button>' +
+              '</div>' +
             '</div>' +
             '<div class="account-list">' +
               state.accounts.map(accountMarkup).join('') +
@@ -1144,9 +1171,12 @@
                   '<div class="progress ' + (pct > 80 ? 'red' : 'indigo') + '" style="margin-top:12px">' +
                     '<span style="width:' + pct + '%"></span>' +
                   '</div>' +
-                  '<div class="budget-meta" style="margin-top:8px">' +
+                  '<div class="budget-meta" style="margin-top:8px; display:flex; align-items:center; justify-content:space-between">' +
                     '<span>Limite: ' + money(card.limit) + ' (' + Math.round(pct) + '% usado)</span>' +
-                    '<button class="button small secondary" data-action="pay-card" data-id="' + card.id + '">Pagar Fatura</button>' +
+                    '<div style="display:flex; align-items:center; gap:8px">' +
+                      '<button class="button small secondary" data-action="pay-card" data-id="' + card.id + '">Pagar Fatura</button>' +
+                      '<button class="icon-button danger" data-action="delete-card" data-id="' + card.id + '" title="Excluir cartão" aria-label="Excluir cartão">' + svgIcon('trash', 14) + '</button>' +
+                    '</div>' +
                   '</div>' +
                 '</div>';
               }).join('') +
@@ -1278,9 +1308,9 @@
 
   function renderOpenFinance() {
     var providers = [
-      { name: 'Pluggy', text: 'Conector homologado para sincronização com bancos brasileiros, cartões e investimentos.' },
-      { name: 'Belvo', text: 'Infraestrutura segura para consentimento e leitura de dados financeiros via API regulada.' },
-      { name: 'Celcoin', text: 'Conectividade e automação financeira com suporte às diretrizes do Banco Central.' }
+      { name: 'Pluggy', domain: 'pluggy.ai', text: 'Conector homologado para sincronização com bancos brasileiros, cartões e investimentos.' },
+      { name: 'Belvo', domain: 'belvo.com', text: 'Infraestrutura segura para consentimento e leitura de dados financeiros via API regulada.' },
+      { name: 'Celcoin', domain: 'celcoin.com.br', text: 'Conectividade e automação financeira com suporte às diretrizes do Banco Central.' }
     ];
 
     return renderTopbar('Open Finance', 'Conexões automatizadas e leitura de extratos regulados') +
@@ -1301,9 +1331,16 @@
           providers.map(function (provider) {
             var connection = state.connections.find(function (item) { return item.provider === provider.name; });
             return '<section class="card provider-card">' +
-              '<h3>' + provider.name + '</h3>' +
+              '<div class="provider-header">' +
+                '<div class="provider-badge">' +
+                  '<img src="https://logo.debounce.com/' + encodeURIComponent(provider.domain) + '" alt="' + esc(provider.name) + '" loading="lazy" onerror="this.style.display=\'none\';" />' +
+                '</div>' +
+                '<div>' +
+                  '<h3 style="margin:0 0 4px 0">' + esc(provider.name) + '</h3>' +
+                  '<span class="status">' + (connection ? 'Configuração salva' : 'Não conectado') + '</span>' +
+                '</div>' +
+              '</div>' +
               '<p>' + provider.text + '</p>' +
-              '<span class="status">' + (connection ? 'Configuração salva' : 'Não conectado') + '</span>' +
               '<div style="margin-top:16px">' +
                 '<button class="button small secondary" data-action="open-connection" data-provider="' + provider.name + '">Preparar Conexão</button>' +
               '</div>' +
@@ -1762,8 +1799,371 @@
     );
   }
 
+  
+  /* ==========================================================================
+     ANALYTICAL DRILL-DOWN MODAL SYSTEM
+     ========================================================================== */
+  function renderAnalyticsModal() {
+    if (!modal || modal.type !== 'analytics') return '';
+    var viewType = modal.viewType || 'balance';
+    var month = state.selectedMonth;
+    var data = summary(month);
+    var monthTx = monthTransactions(month);
+
+    var title = 'Origem Analítica';
+    var subtitle = 'Detalhamento financeiro em ' + esc(monthLabel(month));
+    var content = '';
+    var footer = '<button class="button outline" data-action="close-modal">Fechar</button>';
+
+    if (viewType === 'balance') {
+      title = 'Origem Analítica — Saldo Consolidado';
+      subtitle = 'Composição patrimonial e conciliação de saldos em ' + esc(monthLabel(month));
+      
+      var hasNoTx = state.transactions.length === 0;
+      var accountsList = state.accounts.map(function (account) {
+        var accBalance = accountBalance(account.id);
+        var accIncome = state.transactions.filter(function (t) { return t.type === 'income' && t.accountId === account.id; }).reduce(function (s, t) { return s + Number(t.amount || 0); }, 0);
+        var accExpense = state.transactions.filter(function (t) { return (t.type === 'expense' || t.type === 'card-payment') && t.accountId === account.id; }).reduce(function (s, t) { return s + Number(t.amount || 0); }, 0);
+        
+        return '<div class="analytics-account-card">' +
+          '<div class="analytics-account-header">' +
+            '<div style="display:flex; align-items:center; gap:12px">' +
+              renderAccountBadge(account) +
+              '<div>' +
+                '<strong style="font-size:15px">' + esc(account.name) + '</strong>' +
+                '<div style="font-size:12px; color:var(--text-muted)">' + esc(account.institution || account.type || 'Conta') + '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div style="text-align:right">' +
+              '<div class="' + (accBalance < 0 ? 'negative' : 'positive') + '" style="font-size:17px; font-weight:700">' + money(accBalance) + '</div>' +
+              '<div style="font-size:11.5px; color:var(--text-muted)">saldo disponível</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="analytics-math-row">' +
+            '<span>Saldo Inicial: <strong>' + money(account.openingBalance || 0) + '</strong></span>' +
+            '<span>Entradas: <strong class="positive">+ ' + money(accIncome) + '</strong></span>' +
+            '<span>Saídas: <strong class="negative">- ' + money(accExpense) + '</strong></span>' +
+          '</div>' +
+          '<div class="analytics-account-actions">' +
+            '<button class="button small secondary" data-action="prompt-edit-balance" data-id="' + account.id + '">Editar Saldo</button>' +
+            '<button class="button small danger outline" data-action="delete-account" data-id="' + account.id + '">Excluir</button>' +
+            '<button class="button small outline" data-analytics="account" data-id="' + account.id + '">Extrato →</button>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+
+      content = '<div class="analytics-modal-body">' +
+        '<div class="analytics-kpi-card">' +
+          '<div class="analytics-kpi-label">Saldo Consolidado Total</div>' +
+          '<div class="analytics-kpi-val ' + (data.balance < 0 ? 'negative' : 'positive') + '">' + money(data.balance) + '</div>' +
+          '<div class="analytics-kpi-sub">' + state.accounts.length + ' contas e reservas monitoradas</div>' +
+        '</div>' +
+        (data.balance > 0 && hasNoTx ?
+          '<div class="callout warning" style="margin-bottom:18px">' +
+            '<strong>ℹ️ Origem dos Valores nos Saldos:</strong>' +
+            '<p style="margin:6px 0 10px 0; font-size:13px; line-height:1.45">' +
+              'Não há lançamentos de receitas ou despesas cadastrados. O saldo exibido provém exclusivamente dos <strong>Saldos Iniciais</strong> cadastrados nas contas bancárias acima. Para zerar totalmente os saldos das contas para R$ 0,00, clique no botão abaixo:' +
+            '</p>' +
+            '<button class="button danger small" data-action="zero-all-balances">Zerar Todos os Saldos para R$ 0,00</button>' +
+          '</div>' : '') +
+        '<div style="margin-bottom:12px; font-size:13px; font-weight:600; color:var(--text)">Composição por conta bancária:</div>' +
+        '<div class="analytics-accounts-list">' + accountsList + '</div>' +
+      '</div>';
+
+      footer = '<button class="button outline" data-action="close-modal">Fechar</button>' +
+        '<button class="button secondary" data-action="zero-all-balances">Zerar Todos os Saldos</button>';
+    }
+    else if (viewType === 'income') {
+      title = 'Origem Analítica — Receitas do Mês';
+      subtitle = 'Todas as entradas e rendimentos de ' + esc(monthLabel(month));
+      var incomeTx = monthTx.filter(function (t) { return t.type === 'income'; }).sort(function (a, b) { return b.date.localeCompare(a.date); });
+      
+      content = '<div class="analytics-modal-body">' +
+        '<div class="analytics-kpi-card">' +
+          '<div class="analytics-kpi-label">Total de Receitas no Período</div>' +
+          '<div class="analytics-kpi-val positive">+ ' + money(data.income) + '</div>' +
+          '<div class="analytics-kpi-sub">' + incomeTx.length + ' lançamentos registrados</div>' +
+        '</div>' +
+        '<div class="analytics-section-title" style="margin:14px 0 10px 0; font-size:13px; font-weight:600">Lançamentos discriminados:</div>' +
+        '<div class="transaction-list">' +
+          (incomeTx.length ? incomeTx.map(function (item) { return transactionMarkup(item, true); }).join('') : '<div class="empty">Nenhuma receita registrada neste mês.</div>') +
+        '</div>' +
+      '</div>';
+
+      footer = '<button class="button outline" data-action="close-modal">Fechar</button>' +
+        (incomeTx.length ? '<button class="button small outline" data-action="go-transactions-filtered" data-filter="income">Ver em Transações →</button>' : '') +
+        '<button class="button primary" data-action="open-transaction" data-type="income">+ Nova Receita</button>';
+    }
+    else if (viewType === 'expense') {
+      title = 'Origem Analítica — Despesas do Mês';
+      subtitle = 'Todas as saídas e compras de ' + esc(monthLabel(month));
+      var expenseTx = monthTx.filter(isPersonalExpense).sort(function (a, b) { return b.date.localeCompare(a.date); });
+
+      content = '<div class="analytics-modal-body">' +
+        '<div class="analytics-kpi-card">' +
+          '<div class="analytics-kpi-label">Total de Despesas no Período</div>' +
+          '<div class="analytics-kpi-val negative">- ' + money(data.expense) + '</div>' +
+          '<div class="analytics-kpi-sub">' + expenseTx.length + ' saídas registradas</div>' +
+        '</div>' +
+        '<div class="analytics-section-title" style="margin:14px 0 10px 0; font-size:13px; font-weight:600">Lançamentos discriminados:</div>' +
+        '<div class="transaction-list">' +
+          (expenseTx.length ? expenseTx.map(function (item) { return transactionMarkup(item, true); }).join('') : '<div class="empty">Nenhuma despesa registrada neste mês.</div>') +
+        '</div>' +
+      '</div>';
+
+      footer = '<button class="button outline" data-action="close-modal">Fechar</button>' +
+        (expenseTx.length ? '<button class="button small outline" data-action="go-transactions-filtered" data-filter="expense">Ver em Transações →</button>' : '') +
+        '<button class="button primary" data-action="open-transaction" data-type="expense">+ Nova Despesa</button>';
+    }
+    else if (viewType === 'monthly') {
+      title = 'Origem Analítica — Balanço do Mês';
+      subtitle = 'Fluxo de caixa líquido em ' + esc(monthLabel(month));
+      var allMonthTx = monthTx.slice().sort(function (a, b) { return b.date.localeCompare(a.date); });
+
+      content = '<div class="analytics-modal-body">' +
+        '<div class="analytics-kpi-card">' +
+          '<div class="analytics-kpi-label">Resultado Líquido do Mês</div>' +
+          '<div class="analytics-kpi-val ' + (data.monthly < 0 ? 'negative' : 'positive') + '">' + money(data.monthly) + '</div>' +
+          '<div class="analytics-math-row" style="justify-content:center; margin-top:8px">' +
+            '<span>Receitas: <strong class="positive">+ ' + money(data.income) + '</strong></span>' +
+            '<span>Despesas: <strong class="negative">- ' + money(data.expense) + '</strong></span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="analytics-section-title" style="margin:14px 0 10px 0; font-size:13px; font-weight:600">Extrato completo de movimentações:</div>' +
+        '<div class="transaction-list">' +
+          (allMonthTx.length ? allMonthTx.map(function (item) { return transactionMarkup(item, true); }).join('') : '<div class="empty">Nenhum lançamento no período.</div>') +
+        '</div>' +
+      '</div>';
+
+      footer = '<button class="button outline" data-action="close-modal">Fechar</button>' +
+        '<button class="button small outline" data-action="go-transactions-filtered" data-filter="all">Ver em Transações →</button>';
+    }
+    else if (viewType === 'pending') {
+      title = 'Origem Analítica — Lançamentos Pendentes';
+      subtitle = 'Lançamentos aguardando confirmação em ' + esc(monthLabel(month));
+      var pendingTx = monthTx.filter(function (t) { return t.status === 'pending'; }).sort(function (a, b) { return b.date.localeCompare(a.date); });
+
+      content = '<div class="analytics-modal-body">' +
+        '<div class="analytics-kpi-card">' +
+          '<div class="analytics-kpi-label">Total Pendente de Confirmação</div>' +
+          '<div class="analytics-kpi-val" style="color:var(--amber)">' + money(data.pending) + '</div>' +
+          '<div class="analytics-kpi-sub">' + pendingTx.length + ' lançamentos pendentes</div>' +
+        '</div>' +
+        '<div class="transaction-list">' +
+          (pendingTx.length ? pendingTx.map(function (item) { return transactionMarkup(item, true); }).join('') : '<div class="empty">Nenhum lançamento pendente no momento.</div>') +
+        '</div>' +
+      '</div>';
+
+      footer = '<button class="button outline" data-action="close-modal">Fechar</button>' +
+        (pendingTx.length ? '<button class="button small outline" data-action="go-transactions-filtered" data-filter="pending">Ver em Transações →</button>' : '');
+    }
+    else if (viewType === 'bills') {
+      title = 'Origem Analítica — Contas a Pagar';
+      subtitle = 'Compromissos fixos previstos para ' + esc(monthLabel(month));
+      var openBillsList = state.bills.filter(function (item) { return String(item.dueDate || '').slice(0, 7) === month; });
+
+      content = '<div class="analytics-modal-body">' +
+        '<div class="analytics-kpi-card">' +
+          '<div class="analytics-kpi-label">Total de Contas a Pagar</div>' +
+          '<div class="analytics-kpi-val" style="color:var(--teal)">' + money(data.openBills) + '</div>' +
+          '<div class="analytics-kpi-sub">' + openBillsList.length + ' contas cadastradas para este mês</div>' +
+        '</div>' +
+        '<div class="bills-list">' +
+          (openBillsList.length ? openBillsList.map(function (bill) {
+            var cat = categoryById(bill.categoryId);
+            return '<div class="account-row" style="margin-bottom:8px">' +
+              '<div>' +
+                '<strong>' + esc(bill.description) + '</strong>' +
+                '<div style="font-size:12px; color:var(--text-muted)">Vence em ' + dateBR(bill.dueDate) + ' · ' + esc(cat ? cat.name : 'Geral') + '</div>' +
+              '</div>' +
+              '<div class="row-value">' +
+                '<strong class="negative">' + money(bill.amount) + '</strong>' +
+                '<span class="status ' + (bill.status === 'paid' ? 'positive' : 'warning') + '">' + (bill.status === 'paid' ? 'Pago' : 'Em aberto') + '</span>' +
+              '</div>' +
+            '</div>';
+          }).join('') : '<div class="empty">Nenhuma conta cadastrada para este mês.</div>') +
+        '</div>' +
+      '</div>';
+
+      footer = '<button class="button outline" data-action="close-modal">Fechar</button>' +
+        '<button class="button primary small" data-view="planning">Ir para Planejamento →</button>';
+    }
+    else if (viewType === 'cards') {
+      title = 'Origem Analítica — Faturas dos Cartões';
+      subtitle = 'Lançamentos e faturas ativas em ' + esc(monthLabel(month));
+      
+      var cardsBreakdown = state.cards.map(function (card) {
+        var bill = cardBill(card.id, month);
+        var purchases = state.transactions.filter(function (t) {
+          if (t.cardId !== card.id || t.type !== 'expense') return false;
+          var itemMonth = t.billingMonth || String(t.date || '').slice(0, 7);
+          return itemMonth === month;
+        });
+
+        return '<div class="analytics-account-card">' +
+          '<div class="analytics-account-header">' +
+            '<div style="display:flex; align-items:center; gap:12px">' +
+              renderCardBadge(card) +
+              '<div>' +
+                '<strong style="font-size:15px">' + esc(card.name) + '</strong>' +
+                '<div style="font-size:12px; color:var(--text-muted)">' + esc(card.brand || 'Cartão') + ' · Fecha dia ' + esc(card.closingDay || '-') + ' · Vence dia ' + esc(card.dueDay || '-') + '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div style="text-align:right">' +
+              '<div class="negative" style="font-size:17px; font-weight:700">' + money(bill) + '</div>' +
+              '<div style="font-size:11.5px; color:var(--text-muted)">fatura do mês</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="analytics-math-row">' +
+            '<span>Limite: <strong>' + money(card.limit) + '</strong></span>' +
+            '<span>Compras no período: <strong>' + purchases.length + '</strong></span>' +
+            '<span>Disponível: <strong class="positive">' + money(Math.max(0, card.limit - bill)) + '</strong></span>' +
+          '</div>' +
+          '<div class="analytics-account-actions">' +
+            '<button class="button small danger outline" data-action="delete-card" data-id="' + card.id + '">Excluir Cartão</button>' +
+            '<button class="button small secondary" data-action="pay-card" data-id="' + card.id + '">Pagar Fatura</button>' +
+            '<button class="button small outline" data-analytics="card" data-id="' + card.id + '">Ver Fatura →</button>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+
+      content = '<div class="analytics-modal-body">' +
+        '<div class="analytics-accounts-list">' + cardsBreakdown + '</div>' +
+      '</div>';
+
+      footer = '<button class="button outline" data-action="close-modal">Fechar</button>' +
+        '<button class="button primary small" data-view="invoices">Ver Tela de Faturas →</button>';
+    }
+    else if (viewType === 'account') {
+      var account = accountById(modal.id);
+      if (!account) return '';
+      title = 'Extrato Analítico — ' + account.name;
+      subtitle = (account.institution || 'Conta') + ' · ' + (account.type || 'Conta corrente');
+
+      var accTx = state.transactions.filter(function (t) { return t.accountId === account.id || t.fromAccountId === account.id || t.toAccountId === account.id; }).sort(function (a, b) { return b.date.localeCompare(a.date); });
+      var accBalance = accountBalance(account.id);
+      var accIncome = accTx.filter(function (t) { return t.type === 'income' || (t.type === 'transfer' && t.toAccountId === account.id); }).reduce(function (s, t) { return s + Number(t.amount || 0); }, 0);
+      var accExpense = accTx.filter(function (t) { return t.type === 'expense' || t.type === 'card-payment' || (t.type === 'transfer' && t.fromAccountId === account.id); }).reduce(function (s, t) { return s + Number(t.amount || 0); }, 0);
+
+      content = '<div class="analytics-modal-body">' +
+        '<div class="analytics-kpi-card">' +
+          '<div style="display:flex; justify-content:center; margin-bottom:10px">' + renderAccountBadge(account) + '</div>' +
+          '<div class="analytics-kpi-label">Saldo Disponível Atual</div>' +
+          '<div class="analytics-kpi-val ' + (accBalance < 0 ? 'negative' : 'positive') + '">' + money(accBalance) + '</div>' +
+          '<div class="analytics-math-row" style="justify-content:center; margin-top:8px">' +
+            '<span>Saldo Inicial: <strong>' + money(account.openingBalance || 0) + '</strong></span>' +
+            '<span>Entradas: <strong class="positive">+ ' + money(accIncome) + '</strong></span>' +
+            '<span>Saídas: <strong class="negative">- ' + money(accExpense) + '</strong></span>' +
+          '</div>' +
+        '</div>' +
+        '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px">' +
+          '<div style="font-size:13px; font-weight:600">Movimentações da conta:</div>' +
+          '<button class="button small secondary" data-action="prompt-edit-balance" data-id="' + account.id + '">Editar Saldo Inicial</button>' +
+        '</div>' +
+        '<div class="transaction-list">' +
+          (accTx.length ? accTx.map(function (item) { return transactionMarkup(item, true); }).join('') : '<div class="empty">Nenhum lançamento registrado nesta conta. O saldo atual corresponde ao saldo inicial.</div>') +
+        '</div>' +
+      '</div>';
+
+      footer = '<button class="button outline" data-action="close-modal">Fechar</button>' +
+        '<button class="button small outline" data-action="go-transactions-filtered" data-account="' + account.id + '">Filtrar em Transações →</button>' +
+        '<button class="button danger small outline" data-action="delete-account" data-id="' + account.id + '">Excluir Conta</button>' +
+        '<button class="button primary small" data-action="quick-add">+ Lançamento</button>';
+    }
+    else if (viewType === 'card') {
+      var card = cardById(modal.id);
+      if (!card) return '';
+      title = 'Fatura Analítica — ' + card.name;
+      subtitle = (card.brand || 'Cartão') + ' · Fecha dia ' + esc(card.closingDay || '-') + ' · Vence dia ' + esc(card.dueDay || '-');
+
+      var cardTx = state.transactions.filter(function (t) {
+        if (t.cardId !== card.id) return false;
+        var itemMonth = t.type === 'expense' ? (t.billingMonth || String(t.date || '').slice(0, 7)) : String(t.date || '').slice(0, 7);
+        return itemMonth === month;
+      }).sort(function (a, b) { return b.date.localeCompare(a.date); });
+      var cardBillAmount = cardBill(card.id, month);
+
+      content = '<div class="analytics-modal-body">' +
+        '<div class="analytics-kpi-card">' +
+          '<div style="display:flex; justify-content:center; margin-bottom:10px">' + renderCardBadge(card) + '</div>' +
+          '<div class="analytics-kpi-label">Fatura de ' + esc(monthLabel(month)) + '</div>' +
+          '<div class="analytics-kpi-val negative">' + money(cardBillAmount) + '</div>' +
+          '<div class="analytics-math-row" style="justify-content:center; margin-top:8px">' +
+            '<span>Limite Total: <strong>' + money(card.limit) + '</strong></span>' +
+            '<span>Limite Disponível: <strong class="positive">' + money(Math.max(0, card.limit - cardBillAmount)) + '</strong></span>' +
+          '</div>' +
+        '</div>' +
+        '<div style="margin-bottom:10px; font-size:13px; font-weight:600">Compras nesta fatura (' + cardTx.length + '):</div>' +
+        '<div class="transaction-list">' +
+          (cardTx.length ? cardTx.map(function (item) { return transactionMarkup(item, true); }).join('') : '<div class="empty">Nenhuma compra nesta fatura.</div>') +
+        '</div>' +
+      '</div>';
+
+      footer = '<button class="button outline" data-action="close-modal">Fechar</button>' +
+        '<button class="button small outline" data-action="go-transactions-filtered" data-card="' + card.id + '">Filtrar em Transações →</button>' +
+        '<button class="button danger small outline" data-action="delete-card" data-id="' + card.id + '">Excluir Cartão</button>' +
+        '<button class="button secondary small" data-action="pay-card" data-id="' + card.id + '">Pagar Fatura</button>';
+    }
+    else if (viewType === 'category') {
+      var cat = categoryById(modal.id);
+      if (!cat) return '';
+      title = 'Origem Analítica — ' + cat.name;
+      subtitle = 'Gastos nesta categoria em ' + esc(monthLabel(month));
+
+      var catTx = monthTx.filter(function (t) {
+        return t.categoryId === cat.id || (categoryById(t.categoryId) && categoryById(t.categoryId).parentId === cat.id);
+      }).sort(function (a, b) { return b.date.localeCompare(a.date); });
+      var totalSpent = categoryExpense(month, cat.id);
+
+      content = '<div class="analytics-modal-body">' +
+        '<div class="analytics-kpi-card">' +
+          '<div class="analytics-kpi-label">Total Gasto na Categoria</div>' +
+          '<div class="analytics-kpi-val negative">' + money(totalSpent) + '</div>' +
+          '<div class="analytics-kpi-sub">' + catTx.length + ' lançamentos em ' + esc(monthLabel(month)) + '</div>' +
+        '</div>' +
+        '<div class="transaction-list">' +
+          (catTx.length ? catTx.map(function (item) { return transactionMarkup(item, true); }).join('') : '<div class="empty">Nenhuma despesa para esta categoria neste mês.</div>') +
+        '</div>' +
+      '</div>';
+
+      footer = '<button class="button outline" data-action="close-modal">Fechar</button>' +
+        '<button class="button small outline" data-action="go-transactions-filtered" data-category="' + cat.id + '">Filtrar em Transações →</button>';
+    }
+    else if (viewType === 'budget') {
+      var budget = state.budgets.find(function (b) { return b.id === modal.id; });
+      var cat = budget ? categoryById(budget.categoryId) : null;
+      title = 'Acompanhamento Analítico — ' + (cat ? cat.name : 'Orçamento');
+      subtitle = 'Consumo do teto em ' + esc(monthLabel(month));
+
+      var spent = budget ? categoryExpense(month, budget.categoryId) : 0;
+      var budgetTx = budget ? monthTx.filter(function (t) { return t.categoryId === budget.categoryId; }).sort(function (a, b) { return b.date.localeCompare(a.date); }) : [];
+      var pct = budget && budget.amount ? Math.round(spent / budget.amount * 100) : 0;
+
+      content = '<div class="analytics-modal-body">' +
+        '<div class="analytics-kpi-card">' +
+          '<div class="analytics-kpi-label">Consumo do Orçamento</div>' +
+          '<div class="analytics-kpi-val ' + (spent > (budget ? budget.amount : 0) ? 'negative' : 'positive') + '">' + money(spent) + ' / ' + money(budget ? budget.amount : 0) + '</div>' +
+          '<div class="progress ' + (pct > 100 ? 'red' : 'indigo') + '" style="margin:12px auto; max-width:400px">' +
+            '<span style="width:' + clamp(pct, 0, 100) + '%"></span>' +
+          '</div>' +
+          '<div class="analytics-kpi-sub">' + pct + '% utilizado · ' + money(Math.max(0, (budget ? budget.amount : 0) - spent)) + ' restante</div>' +
+        '</div>' +
+        '<div style="margin-bottom:10px; font-size:13px; font-weight:600">Lançamentos que consumiram o orçamento:</div>' +
+        '<div class="transaction-list">' +
+          (budgetTx.length ? budgetTx.map(function (item) { return transactionMarkup(item, true); }).join('') : '<div class="empty">Nenhum gasto registrado nesta categoria ainda.</div>') +
+        '</div>' +
+      '</div>';
+
+      footer = '<button class="button outline" data-action="close-modal">Fechar</button>' +
+        (cat ? '<button class="button small outline" data-action="go-transactions-filtered" data-category="' + cat.id + '">Filtrar em Transações →</button>' : '');
+    }
+
+    return modalShell(title, subtitle, content, footer);
+  }
+
   function renderModal() {
     if (!modal) return '';
+    if (modal.type === 'analytics') return renderAnalyticsModal();
     if (modal.type === 'transaction') return renderTransactionModal();
     if (modal.type === 'account') return renderAccountModal();
     if (modal.type === 'card') return renderCardModal();
@@ -2456,6 +2856,7 @@
 
   function renderModal() {
     if (!modal) return '';
+    if (modal.type === 'analytics') return renderAnalyticsModal();
     if (modal.type === 'transaction') return renderTransactionModal();
     if (modal.type === 'category') return renderCategoryModal();
     if (modal.type === 'account') return renderAccountModal();
@@ -2470,23 +2871,140 @@
   }
 
   function handleClick(event) {
-    var target = event.target.closest('button, a, .modal-backdrop');
+    var target = event.target.closest('button, a, .modal-backdrop, [data-analytics], [data-action], [data-view]');
     if (!target) return;
+
+    var analyticsType = target.getAttribute('data-analytics');
+    if (analyticsType) {
+      modal = {
+        type: 'analytics',
+        viewType: analyticsType,
+        id: target.getAttribute('data-id')
+      };
+      render();
+      return;
+    }
+
     var example = target.getAttribute('data-telegram-example');
     if (example) { var input = document.getElementById('telegram-message'); if (input) { input.value = example; input.focus(); } return; }
     var action = target.getAttribute('data-action');
     if (action === 'toggle-mobile-more') { mobileMenuOpen = !mobileMenuOpen; render(); return; }
     if (action === 'copy-telegram-code') { copyTelegramPairingCode(); return; }
     if (action === 'sync-telegram') { syncTelegram(false); return; }
+
+    if (action === 'delete-account') {
+      var accountId = target.getAttribute('data-id');
+      var account = accountById(accountId);
+      if (!account) return;
+
+      var count = state.transactions.filter(function (t) {
+        return t.accountId === accountId || t.fromAccountId === accountId || t.toAccountId === accountId;
+      }).length;
+
+      var msg = 'Deseja realmente excluir a conta "' + account.name + '"?';
+      if (count > 0) {
+        msg += '\n\nAtenção: Existem ' + count + ' lançamento(s) associado(s) a esta conta, que também serão excluídos.';
+      }
+
+      if (window.confirm(msg)) {
+        if (count > 0) {
+          state.transactions = state.transactions.filter(function (t) {
+            return t.accountId !== accountId && t.fromAccountId !== accountId && t.toAccountId !== accountId;
+          });
+        }
+        state.accounts = state.accounts.filter(function (a) { return a.id !== accountId; });
+        save();
+        closeAll();
+        render();
+        showToast('Conta "' + account.name + '" excluída com sucesso.');
+      }
+      return;
+    }
+
+    if (action === 'delete-card') {
+      var cardId = target.getAttribute('data-id');
+      var card = cardById(cardId);
+      if (!card) return;
+
+      var count = state.transactions.filter(function (t) {
+        return t.cardId === cardId;
+      }).length;
+
+      var msg = 'Deseja realmente excluir o cartão "' + card.name + '"?';
+      if (count > 0) {
+        msg += '\n\nAtenção: Existem ' + count + ' compra(s) ou lançamento(s) associados a este cartão, que também serão excluídos.';
+      }
+
+      if (window.confirm(msg)) {
+        if (count > 0) {
+          state.transactions = state.transactions.filter(function (t) {
+            return t.cardId !== cardId;
+          });
+        }
+        state.cards = state.cards.filter(function (c) { return c.id !== cardId; });
+        save();
+        closeAll();
+        render();
+        showToast('Cartão "' + card.name + '" excluído com sucesso.');
+      }
+      return;
+    }
+
     if (action === 'delete-all-transactions') {
-      var transactionCount = state.transactions.length;
-      if (!transactionCount) { showToast('Não há lançamentos para excluir.'); return; }
-      if (window.confirm('Excluir todos os ' + transactionCount + ' lançamentos? Esta ação não pode ser desfeita.')) {
+      var hasData = state.transactions.length > 0 || state.accounts.some(function (a) { return Number(a.openingBalance || 0) !== 0; }) || state.bills.length > 0;
+      if (!hasData) {
+        showToast('Todos os lançamentos e saldos já estão zerados.');
+        return;
+      }
+      if (window.confirm('Excluir todos os lançamentos e zerar os saldos de todas as contas para R$ 0,00? Esta ação deixará todos os saldos em R$ 0,00 e não pode ser desfeita.')) {
         state.transactions = [];
+        state.accounts.forEach(function (account) {
+          account.openingBalance = 0;
+        });
+        state.bills = [];
         save();
         render();
-        showToast('Todos os lançamentos foram excluídos.');
+        showToast('Lançamentos excluídos e saldos zerados com sucesso (R$ 0,00).');
       }
+      return;
+    }
+
+    if (action === 'zero-all-balances') {
+      if (window.confirm('Zerar o saldo de todas as contas para R$ 0,00 e limpar contas a pagar?')) {
+        state.accounts.forEach(function (account) {
+          account.openingBalance = 0;
+        });
+        state.bills = [];
+        save();
+        render();
+        showToast('Todos os saldos foram zerados com sucesso (R$ 0,00).');
+      }
+      return;
+    }
+
+    if (action === 'prompt-edit-balance') {
+      var accountId = target.getAttribute('data-id');
+      var account = accountById(accountId);
+      if (!account) return;
+      var currentVal = Number(account.openingBalance || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      var newVal = window.prompt('Informe o novo Saldo Inicial para a conta "' + account.name + '" (R$):', currentVal);
+      if (newVal !== null) {
+        account.openingBalance = parseMoney(newVal);
+        save();
+        render();
+        showToast('Saldo inicial de ' + account.name + ' atualizado para ' + money(account.openingBalance));
+      }
+      return;
+    }
+
+    if (action === 'go-transactions-filtered') {
+      activeView = 'transactions';
+      searchTerm = '';
+      activeFilter = target.getAttribute('data-filter') || 'all';
+      activeAccountFilter = target.getAttribute('data-account') || 'all';
+      activeCardFilter = target.getAttribute('data-card') || 'all';
+      activeCategoryFilter = target.getAttribute('data-category') || 'all';
+      closeAll();
       return;
     }
     if (action === 'open-category') { modal = { type: 'category' }; render(); return; }
@@ -2613,7 +3131,7 @@
       '<div class="content">' +
         '<div class="grid two-column">' +
           '<section class="card section"><div class="section-heading"><div><h2>Backup e Portabilidade</h2><p>Seus dados permanecem sob o seu total controle</p></div></div>' +
-            '<div class="grid" style="gap:12px"><button class="button secondary full" data-action="export-json">Exportar Backup Completo (JSON)</button><button class="button outline full" data-action="open-import">Importar Fatura ou Extrato</button><button class="button danger full" data-action="delete-all-transactions">Excluir todos os lançamentos</button><button class="button danger full" data-action="reset-data">Restaurar Dados Padrão</button></div>' +
+            '<div class="grid" style="gap:12px"><button class="button secondary full" data-action="export-json">Exportar Backup Completo (JSON)</button><button class="button outline full" data-action="open-import">Importar Fatura ou Extrato</button><button class="button danger full" data-action="delete-all-transactions">Excluir todos os lançamentos e zerar saldos</button><button class="button secondary full" data-action="zero-all-balances">Zerar saldos das contas (R$ 0,00)</button><button class="button danger full" data-action="reset-data">Restaurar Dados Padrão</button></div>' +
             '<div class="callout" style="margin-top:18px">O app salva dados neste dispositivo usando armazenamento local. Exporte um backup antes de trocar de navegador ou computador.</div>' +
           '</section>' +
           '<section class="card section"><div class="section-heading"><div><h2>Integrações</h2><p>Recursos conectados ao seu fluxo</p></div></div>' +
@@ -2654,3 +3172,4 @@
     if (state.telegram.status === 'linked') syncTelegram(true);
   }, 15000);
 })();
+

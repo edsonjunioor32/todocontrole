@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isISODate } from './dates.ts';
+import { RecurrenceRuleSchema } from './recurrence.ts';
 
 export const CentsSchema = z
   .number()
@@ -132,3 +133,48 @@ export const ExtractionSchema = z.object({
 
 export type Extraction = z.infer<typeof ExtractionSchema>;
 export type TransactionInputT = z.infer<typeof TransactionInput>;
+
+export const MonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'mês inválido (YYYY-MM)');
+
+export const BudgetInput = z.object({
+  categoryId: Id,
+  month: MonthSchema,
+  limitCents: PositiveCents,
+});
+
+export const GoalInput = z.object({
+  name: z.string().trim().min(1).max(80),
+  targetCents: PositiveCents,
+  currentCents: CentsSchema.min(0).default(0),
+  deadline: ISODateSchema.optional().nullable(),
+  color: Color.nullable(),
+  accountId: Id.optional().nullable(),
+});
+
+/** Aporte (positivo) ou resgate (negativo) de uma meta. */
+export const GoalContributionInput = z.object({
+  amountCents: CentsSchema.refine((v) => v !== 0, 'valor não pode ser zero'),
+  date: ISODateSchema.optional(),
+  note: z.string().max(500).optional(),
+});
+
+export const RecurrenceInput = z
+  .object({
+    description: z.string().trim().min(1).max(200),
+    type: z.enum(['expense', 'income']).default('expense'),
+    rule: RecurrenceRuleSchema,
+    estimatedCents: PositiveCents,
+    accountId: Id.optional().nullable(),
+    cardId: Id.optional().nullable(),
+    categoryId: Id.optional().nullable(),
+    splits: z.array(SplitShareSchema).max(20).default([]),
+    startDate: ISODateSchema,
+    endDate: ISODateSchema.optional().nullable(),
+  })
+  .refine((r) => Boolean(r.accountId) !== Boolean(r.cardId), {
+    message: 'informe accountId ou cardId (apenas um)',
+  })
+  .refine((r) => !r.endDate || r.endDate >= r.startDate, { message: 'endDate antes de startDate' })
+  .refine((r) => r.type === 'expense' || !r.cardId, { message: 'receita não pode ser no cartão' });
+
+export type RecurrenceInputT = z.infer<typeof RecurrenceInput>;

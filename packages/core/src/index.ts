@@ -8,3 +8,8 @@ export * from './parser.ts';
 export * from './projection.ts';
 export * from './receivables.ts';
 export * from './schemas.ts';
+export * from './recurrence.ts';
+export * from './budget.ts';
+export * from './reports.ts';
+export * from './statement.ts';
+export * from './legacy.ts';

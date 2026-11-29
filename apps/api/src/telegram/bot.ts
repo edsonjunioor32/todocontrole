@@ -32,6 +32,7 @@ import type { Logger } from '../lib/logger.ts';
 import { RateLimiter } from '../lib/rate-limit.ts';
 import { audit, newId, nowIso, safeEqual, sha256 } from '../lib/util.ts';
 import { createTransaction, getSelfPerson, softDeleteTransactions } from '../services/finance.ts';
+import { budgetsText, invoicesText, summaryText, todayText } from '../services/notifications.ts';
 import type { InlineButton, TelegramClient } from './client.ts';
 
 export const TelegramUpdate = z.object({
@@ -55,7 +56,7 @@ export type TelegramUpdateT = z.infer<typeof TelegramUpdate>;
 
 const REFUSAL = 'Este bot é privado.';
 const HELP =
-  'Não entendi. Exemplos:\n• mercado 230 nubank metade esposa\n• uber 23,90\n• tênis 600 em 3x no xp pra mãe\n• salário 5000 itaú\nComandos: /proximo /devendo /saldo /desfazer';
+  'Não entendi. Exemplos:\n• mercado 230 nubank metade esposa\n• uber 23,90\n• tênis 600 em 3x no xp pra mãe\n• salário 5000 itaú\nComandos: /resumo /fatura [cartão] /orcamento /hoje /proximo /devendo /saldo /desfazer';
 const PAIRING_MAX_ATTEMPTS = 5;
 const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -655,7 +656,18 @@ export class TelegramBot {
   private async onCommand(chatId: string, text: string): Promise<void> {
     const cmd = normalizeAlias(text.split(/\s+/)[0] ?? '').replace(/@.*/, '');
     const send = (t: string) => this.deps.telegram.sendMessage(chatId, t);
+    const arg = text.split(/\s+/).slice(1).join(' ').trim();
+    const today = this.today();
+    const owner = this.deps.ownerId;
     switch (cmd) {
+      case 'resumo':
+        return send(summaryText(this.db, owner, today));
+      case 'fatura':
+        return send(invoicesText(this.db, owner, today, arg || undefined));
+      case 'orcamento':
+        return send(budgetsText(this.db, owner, today));
+      case 'hoje':
+        return send(todayText(this.db, owner, today));
       case 'proximo':
         return send(this.nextMonthLine());
       case 'devendo': {

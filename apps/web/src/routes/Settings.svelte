@@ -1,6 +1,12 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { api } from '../lib/session.svelte.ts';
-  import { errorMessage } from '../lib/format.ts';
+  import { errorMessage, formatDate } from '../lib/format.ts';
+  import { loadRefs, type Refs } from '../lib/refs.ts';
+  import type { TelegramStatus } from '../lib/types.ts';
+  import BackupPanel from './data/BackupPanel.svelte';
+  import DangerZone from './data/DangerZone.svelte';
+  import StatementImport from './data/StatementImport.svelte';
 
   let code = $state<{ code: string; expiresAt: string } | null>(null);
   let busy = $state(false);
@@ -16,6 +22,27 @@
         })
       : '',
   );
+
+  let tg = $state<TelegramStatus | null>(null);
+  let tgError = $state<string | null>(null);
+  let refs = $state<Refs | null>(null);
+
+  async function loadStatus() {
+    tgError = null;
+    try {
+      tg = await api.telegram.status();
+    } catch (err) {
+      tgError = errorMessage(err);
+    }
+  }
+  $effect(() => {
+    untrack(() => {
+      void loadStatus();
+      loadRefs(api)
+        .then((r) => (refs = r))
+        .catch((err: unknown) => (error = errorMessage(err)));
+    });
+  });
 
   async function run(fn: () => Promise<void>) {
     busy = true;
@@ -40,6 +67,7 @@
       const r = await api.telegram.revoke();
       code = null;
       msg = r.revoked > 0 ? 'Telegram desconectado.' : 'Nenhuma conexão ativa encontrada.';
+      await loadStatus();
     });
   const logout = () => run(() => api.logout());
 </script>
@@ -53,6 +81,13 @@
   <div class="grid">
     <article class="panel">
       <h2>Telegram</h2>
+      <p aria-live="polite">
+        {#if tgError}<span class="error-text">Status indisponível: {tgError}</span>
+        {:else if !tg}<span class="muted">Verificando conexão…</span>
+        {:else if tg.linked}<span class="badge paid">Conectado</span>
+          {#if tg.linkedAt}<span class="muted small"> desde {formatDate(tg.linkedAt.slice(0, 10))}</span>{/if}
+        {:else}<span class="badge pending">Não conectado</span>{/if}
+      </p>
       <p class="muted">Gere um código e envie ao bot para conectar sua conta.</p>
       {#if code}
         <div class="pairing" aria-live="polite">
@@ -65,23 +100,23 @@
         <button type="button" class="btn primary" onclick={generate} disabled={busy}>
           {code ? 'Gerar novo código' : 'Gerar código de pareamento'}
         </button>
-        <button type="button" class="btn danger" onclick={revoke} disabled={busy}
+        <button type="button" class="btn danger" onclick={revoke} disabled={busy || tg?.linked === false}
           >Desconectar Telegram</button
         >
+        <button type="button" class="btn ghost" onclick={loadStatus}>Atualizar status</button>
       </div>
-      <p class="muted small">
-        A API ainda não expõe o status da conexão; confirme no próprio bot.
-      </p>
-    </article>
-
-    <article class="panel">
-      <h2>Exportar dados</h2>
-      <p class="muted">A exportação ainda não está disponível na API.</p>
     </article>
 
     <article class="panel">
       <h2>Sessão</h2>
       <button type="button" class="btn danger" onclick={logout} disabled={busy}>Sair</button>
     </article>
+  </div>
+
+  <h2 class="section-title" id="dados">Dados</h2>
+  <div class="grid">
+    <BackupPanel {api} />
+    {#if refs}<StatementImport {api} {refs} />{/if}
+    <DangerZone {api} />
   </div>
 </section>

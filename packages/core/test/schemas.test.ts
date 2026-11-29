@@ -42,3 +42,34 @@ describe('schemas', () => {
     expect(ExtractionSchema.safeParse({ intent: 'hack' }).success).toBe(false);
   });
 });
+
+describe('schemas de planejamento', () => {
+  it('BudgetInput, GoalInput, GoalContributionInput', async () => {
+    const { BudgetInput, GoalInput, GoalContributionInput, MonthSchema } =
+      await import('../src/schemas.ts');
+    expect(MonthSchema.safeParse('2026-13').success).toBe(false);
+    expect(
+      BudgetInput.safeParse({ categoryId: 'c', month: '2026-11', limitCents: 100 }).success,
+    ).toBe(true);
+    expect(GoalInput.parse({ name: 'Viagem', targetCents: 1000 })).toMatchObject({
+      currentCents: 0,
+    });
+    expect(GoalContributionInput.safeParse({ amountCents: 0 }).success).toBe(false);
+    expect(GoalContributionInput.safeParse({ amountCents: -10 }).success).toBe(true);
+  });
+  it('RecurrenceInput exige conta xor cartão e datas coerentes', async () => {
+    const { RecurrenceInput } = await import('../src/schemas.ts');
+    const base = {
+      description: 'Luz',
+      rule: { freq: 'monthly', day: 10 },
+      estimatedCents: 100,
+      startDate: '2026-01-01',
+    };
+    expect(RecurrenceInput.safeParse({ ...base, accountId: 'a' }).success).toBe(true);
+    expect(RecurrenceInput.safeParse(base).success).toBe(false);
+    expect(
+      RecurrenceInput.safeParse({ ...base, accountId: 'a', endDate: '2025-01-01' }).success,
+    ).toBe(false);
+    expect(RecurrenceInput.safeParse({ ...base, cardId: 'c', type: 'income' }).success).toBe(false);
+  });
+});

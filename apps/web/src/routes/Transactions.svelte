@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import Modal from '../components/Modal.svelte';
+  import Logo from '../components/Logo.svelte';
   import Status from '../components/Status.svelte';
   import { api } from '../lib/session.svelte.ts';
   import { currentMonth, errorMessage, formatBRL, formatDate, TYPE_LABEL } from '../lib/format.ts';
@@ -118,6 +119,13 @@
     <ul class="list">
       {#each visible as t (t.id)}
         <li class="item">
+          {#if t.cardId}
+            {@const c = r.cards.find((x) => x.id === t.cardId)}
+            <Logo name={c?.name ?? ''} color={c?.color} brand={c?.brand ?? null} size={32} />
+          {:else}
+            {@const a = r.accounts.find((x) => x.id === t.accountId)}
+            <Logo name={a?.name ?? ''} color={a?.color} size={32} />
+          {/if}
           <div class="item-main">
             <strong>{t.description}</strong>
             <span class="muted small">

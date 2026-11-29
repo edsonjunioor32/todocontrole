@@ -1,5 +1,18 @@
 import type {
   Account,
+  BackupImportResult,
+  Budget,
+  BudgetStatusRow,
+  DashboardSummary,
+  Goal,
+  LegacyImportResult,
+  Recurrence,
+  RecurrenceInput,
+  ReportQuery,
+  ReportSummary,
+  StatementImportInput,
+  StatementImportResult,
+  TelegramStatus,
   Alias,
   Card,
   Category,
@@ -75,12 +88,25 @@ export type PersonInput = Pick<Person, 'name'> & {
   defaultCardId?: string | null;
 };
 export type AliasInput = Omit<Alias, 'id'>;
+export type BudgetInput = Omit<Budget, 'id'>;
+export type GoalInput = {
+  name: string;
+  targetCents: number;
+  currentCents?: number;
+  deadline?: string | null;
+  color?: string | null;
+  accountId?: string | null;
+};
+
+/** Frases exigidas pela API nas ações destrutivas. */
+export const REPLACE_CONFIRMATION = 'SUBSTITUIR TUDO';
+export const DELETE_ALL_CONFIRMATION = 'EXCLUIR TUDO';
 
 export function createApi(opts: ApiOptions) {
   const base = opts.baseUrl.replace(/\/+$/, '');
   const doFetch = opts.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
 
-  async function request<T>(method: Method, path: string, body?: unknown, auth = true): Promise<T> {
+  async function send(method: Method, path: string, body?: unknown, auth = true) {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers['content-type'] = 'application/json';
     const token = opts.tokens.get();
@@ -101,6 +127,11 @@ export function createApi(opts: ApiOptions) {
       opts.onUnauthorized?.();
       throw new ApiError(401, 'Sessão expirada. Entre novamente.');
     }
+    return res;
+  }
+
+  async function request<T>(method: Method, path: string, body?: unknown, auth = true): Promise<T> {
+    const res = await send(method, path, body, auth);
     if (res.status === 204) return undefined as T;
     const json = (await res.json().catch(() => null)) as { data?: T; error?: string } | null;
     if (!res.ok) throw new ApiError(res.status, json?.error ?? `Erro ${res.status}`);
@@ -114,6 +145,16 @@ export function createApi(opts: ApiOptions) {
       update: (id, input) => request<T>('PATCH', `${path}/${encodeURIComponent(id)}`, input),
       remove: (id) => request<void>('DELETE', `${path}/${encodeURIComponent(id)}`),
     };
+  }
+
+  /** GET autenticado que devolve o corpo como Blob (exportações). */
+  async function download(path: string): Promise<Blob> {
+    const res = await send('GET', path);
+    if (!res.ok) {
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      throw new ApiError(res.status, json?.error ?? `Erro ${res.status}`);
+    }
+    return res.blob();
   }
 
   const q = (params: Record<string, string | undefined>) => {
@@ -161,6 +202,50 @@ export function createApi(opts: ApiOptions) {
           'DELETE',
           `/api/transactions/${encodeURIComponent(id)}${q({ scope })}`,
         ),
+      confirm: (id: string, p: { amountCents?: number; date?: string } = {}) =>
+        request<Transaction>('POST', `/api/transactions/${encodeURIComponent(id)}/confirm`, p),
+      deleteAll: (confirm: string) =>
+        request<{ deleted: number }>('POST', '/api/transactions/delete-all', { confirm }),
+    },
+
+    summary: (month?: string) => request<DashboardSummary>('GET', `/api/summary${q({ month })}`),
+
+    reports: {
+      summary: (p: ReportQuery) =>
+        request<ReportSummary>('GET', `/api/reports/summary${q({ ...p })}`),
+      drilldown: (p: ReportQuery & { key: string }) =>
+        request<Transaction[]>('GET', `/api/reports/drilldown${q({ ...p })}`),
+    },
+
+    budgets: {
+      ...crud<Budget, BudgetInput>('/api/budgets'),
+      status: (month?: string) =>
+        request<BudgetStatusRow[]>('GET', `/api/budgets/status${q({ month })}`),
+    },
+
+    goals: {
+      ...crud<Goal, GoalInput>('/api/goals'),
+      contribute: (id: string, p: { amountCents: number; date?: string; note?: string }) =>
+        request<Goal>('POST', `/api/goals/${encodeURIComponent(id)}/contributions`, p),
+    },
+
+    recurrences: {
+      ...crud<Recurrence, RecurrenceInput>('/api/recurrences'),
+      run: () => request<unknown>('POST', '/api/recurrences/run'),
+    },
+
+    exports: {
+      json: () => download('/api/export'),
+      csv: () => download('/api/export/transactions.csv'),
+    },
+
+    imports: {
+      backup: (backup: unknown, mode: 'merge' | 'replace', confirm?: string) =>
+        request<BackupImportResult>('POST', '/api/import/backup', { backup, mode, confirm }),
+      statement: (input: StatementImportInput) =>
+        request<StatementImportResult>('POST', '/api/import/statement', input),
+      legacy: (state: unknown, dryRun: boolean) =>
+        request<LegacyImportResult>('POST', '/api/import/legacy', { state, dryRun }),
     },
 
     invoices: {
@@ -190,6 +275,7 @@ export function createApi(opts: ApiOptions) {
       pairingCode: () =>
         request<{ code: string; expiresAt: string }>('POST', '/api/telegram/pairing-code'),
       revoke: () => request<{ revoked: number }>('DELETE', '/api/telegram/connection'),
+      status: () => request<TelegramStatus>('GET', '/api/telegram/status'),
     },
   };
 }

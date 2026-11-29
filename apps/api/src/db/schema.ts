@@ -101,6 +101,7 @@ export const recurrences = sqliteTable('recurrences', {
   accountId: text('account_id').references(() => accounts.id),
   cardId: text('card_id').references(() => cards.id),
   categoryId: text('category_id').references(() => categories.id),
+  type: text('type').notNull().default('expense'),
   splitsJson: text('splits_json').notNull().default('[]'),
   startDate: text('start_date').notNull(),
   endDate: text('end_date'),
@@ -127,6 +128,8 @@ export const transactions = sqliteTable(
     source: text('source').notNull().default('app'),
     sourceRef: text('source_ref'),
     transferPeerId: text('transfer_peer_id'),
+    transferDirection: text('transfer_direction'),
+    estimated: integer('estimated', { mode: 'boolean' }).notNull().default(false),
     note: text('note'),
   },
   (t) => [
@@ -267,4 +270,39 @@ export const auditLog = sqliteTable(
     afterJson: text('after_json'),
   },
   (t) => [index('audit_entity_idx').on(t.entity, t.entityId)],
+);
+
+export const goals = sqliteTable('goals', {
+  ...common(),
+  name: text('name').notNull(),
+  targetCents: integer('target_cents').notNull(),
+  currentCents: integer('current_cents').notNull().default(0),
+  deadline: text('deadline'),
+  color: text('color'),
+  accountId: text('account_id').references(() => accounts.id),
+});
+
+export const goalContributions = sqliteTable(
+  'goal_contributions',
+  {
+    ...common(),
+    goalId: text('goal_id')
+      .notNull()
+      .references(() => goals.id),
+    amountCents: integer('amount_cents').notNull(),
+    date: text('date').notNull(),
+    note: text('note'),
+  },
+  (t) => [index('goal_contrib_goal_idx').on(t.goalId)],
+);
+
+/** Avisos já enviados (orçamento 80%/100%, vencimentos, resumo semanal) — garante envio único. */
+export const notificationLog = sqliteTable(
+  'notification_log',
+  {
+    ...common(),
+    kind: text('kind').notNull(),
+    key: text('key').notNull(),
+  },
+  (t) => [uniqueIndex('notification_log_uq').on(t.ownerId, t.kind, t.key)],
 );

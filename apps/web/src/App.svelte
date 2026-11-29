@@ -5,6 +5,8 @@
   import Invoices from './routes/Invoices.svelte';
   import Login from './routes/Login.svelte';
   import People from './routes/People.svelte';
+  import Planning from './routes/Planning.svelte';
+  import Reports from './routes/Reports.svelte';
   import Registry from './routes/Registry.svelte';
   import Settings from './routes/Settings.svelte';
   import Transactions from './routes/Transactions.svelte';
@@ -39,6 +41,8 @@
         {#if router.current === 'home'}<Home />
         {:else if router.current === 'transactions'}<Transactions />
         {:else if router.current === 'invoices'}<Invoices />
+        {:else if router.current === 'planning'}<Planning />
+        {:else if router.current === 'reports'}<Reports />
         {:else if router.current === 'people'}<People />
         {:else if router.current === 'registry'}<Registry />
         {:else}<Settings />

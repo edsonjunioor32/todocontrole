@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { parseMoney } from '@todocontrole/core';
+  import Logo from '../components/Logo.svelte';
   import Status from '../components/Status.svelte';
   import { api } from '../lib/session.svelte.ts';
   import {
@@ -200,10 +201,14 @@
 
     {#if detail && !detailLoading}
       {@const d = detail}
+      {@const card = r.cards.find((c) => c.id === d.invoice.cardId)}
       <div class="grid">
         <article class="panel">
           <div class="spread">
-            <h2>{nameOf(r.cards, d.invoice.cardId)} · {formatMonth(d.invoice.referenceMonth)}</h2>
+            <h2 class="with-logo">
+              <Logo name={card?.name ?? ''} color={card?.color} brand={card?.brand ?? null} size={36} />
+              {nameOf(r.cards, d.invoice.cardId)} · {formatMonth(d.invoice.referenceMonth)}
+            </h2>
             <span class="badge {d.status}">{INVOICE_STATUS_LABEL[d.status]}</span>
           </div>
           <ul class="plain">

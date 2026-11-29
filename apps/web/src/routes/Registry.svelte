@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { parseMoney } from '@todocontrole/core';
   import AliasEditor from '../components/AliasEditor.svelte';
+  import Logo from '../components/Logo.svelte';
   import Status from '../components/Status.svelte';
   import { api } from '../lib/session.svelte.ts';
   import { ACCOUNT_TYPE_LABEL, centsToInput, errorMessage, formatBRL } from '../lib/format.ts';
@@ -197,7 +198,7 @@
             {#each r.accounts as a (a.id)}
               <li class="item stack">
                 <div class="spread">
-                  <strong>{a.name}</strong>
+                  <strong class="with-logo"><Logo name={a.name} color={a.color} size={32} />{a.name}</strong>
                   <span class="muted small">{ACCOUNT_TYPE_LABEL[a.type]} · inicial {formatBRL(a.openingBalanceCents)}</span>
                 </div>
                 <AliasEditor {api} {aliases} entityType="account" entityId={a.id} onchange={load} />
@@ -245,7 +246,11 @@
             {#each r.cards as c (c.id)}
               <li class="item stack">
                 <div class="spread">
-                  <strong>{c.name}{c.brand ? ` · ${c.brand}` : ''}</strong>
+                  <strong class="with-logo"
+                    ><Logo name={c.name} color={c.color} brand={c.brand} size={32} />{c.name}{c.brand
+                      ? ` · ${c.brand}`
+                      : ''}</strong
+                  >
                   <span class="muted small">fecha dia {c.closingDay} · vence dia {c.dueDay} · limite {formatBRL(c.limitCents)}</span>
                 </div>
                 <AliasEditor {api} {aliases} entityType="card" entityId={c.id} onchange={load} />

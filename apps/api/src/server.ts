@@ -29,7 +29,7 @@ const telegram = env.TELEGRAM_BOT_TOKEN
   : new NoopTelegramClient();
 
 const { app } = createApp({ db, env, logger, telegram, llm });
-const stopCron = env.CRON_ENABLED ? startCron(db, env.OWNER_ID, logger) : () => {};
+const stopCron = env.CRON_ENABLED ? startCron(db, env.OWNER_ID, logger, telegram) : () => {};
 
 const server = serve({ fetch: app.fetch, port: env.PORT, hostname: env.HOST }, (info) => {
   logger.info('server.started', {

@@ -6,7 +6,7 @@ import {
   normalizeAlias,
   PersonInput,
 } from '@todocontrole/core';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
@@ -24,6 +24,9 @@ import { HttpError, nowIso, randomCode, safeEqual } from './lib/util.ts';
 import { crudRoutes } from './routes/crud.ts';
 import { invoiceRoutes, receivableRoutes, transactionRoutes } from './routes/finance.ts';
 import { parseBody } from './routes/validate.ts';
+import { exportRoutes, importRoutes, transactionExtraRoutes } from './routes/data.ts';
+import { reportRoutes, summaryRoutes } from './routes/insights.ts';
+import { budgetRoutes, goalRoutes, recurrenceRoutes } from './routes/planning.ts';
 import { getSelfPerson } from './services/finance.ts';
 import type { TelegramClient } from './telegram/client.ts';
 import { createPairingCode, TelegramBot, TelegramUpdate } from './telegram/bot.ts';
@@ -175,7 +178,15 @@ export function createApp(deps: AppDeps) {
     }),
   );
 
+  api.route('/transactions', transactionExtraRoutes(db));
   api.route('/transactions', transactionRoutes(db));
+  api.route('/budgets', budgetRoutes(db, now));
+  api.route('/goals', goalRoutes(db, now));
+  api.route('/recurrences', recurrenceRoutes(db, now));
+  api.route('/reports', reportRoutes(db));
+  api.route('/summary', summaryRoutes(db, now));
+  api.route('/export', exportRoutes(db, now));
+  api.route('/import', importRoutes(db));
   api.route('/invoices', invoiceRoutes(db, now));
   api.route('/receivables', receivableRoutes(db));
 
@@ -185,6 +196,28 @@ export function createApp(deps: AppDeps) {
     const code = randomCode(8);
     const { expiresAt } = createPairingCode(db, c.get('ownerId'), code, now());
     return c.json({ data: { code, expiresAt } }, 201);
+  });
+  api.get('/telegram/status', (c) => {
+    const conn = db
+      .select()
+      .from(channelConnections)
+      .where(
+        and(
+          eq(channelConnections.ownerId, c.get('ownerId')),
+          eq(channelConnections.channel, 'telegram'),
+          eq(channelConnections.status, 'active'),
+          isNull(channelConnections.deletedAt),
+        ),
+      )
+      .orderBy(desc(channelConnections.linkedAt))
+      .get();
+    return c.json({
+      data: {
+        linked: Boolean(conn),
+        chatId: conn?.externalId ?? null,
+        linkedAt: conn?.linkedAt ?? null,
+      },
+    });
   });
   api.delete('/telegram/connection', (c) => {
     const r = db

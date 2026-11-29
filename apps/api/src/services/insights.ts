@@ -1,0 +1,332 @@
+import {
+  accountBalance,
+  addMonths,
+  groupKeysOf,
+  NO_GROUP,
+  projectMonth,
+  summarizeReport,
+  type ProjectionItem,
+  type ReportGroupBy,
+  type ReportRow,
+} from '@todocontrole/core';
+import { and, eq, gte, inArray, isNull, like, lte } from 'drizzle-orm';
+import type { DB } from '../db/client.ts';
+import {
+  accounts,
+  cards,
+  categories,
+  invoices,
+  people,
+  receivablePayments,
+  receivables,
+  transactions,
+} from '../db/schema.ts';
+import { getSelfPerson, invoiceSummary, splitsOf, type Tx } from './finance.ts';
+import { selfSpendByCategory } from './planning.ts';
+
+type Conn = DB | Tx;
+type TxRow = typeof transactions.$inferSelect;
+
+export function loadTransactions(db: Conn, ownerId: string, from: string, to: string) {
+  const rows = db
+    .select()
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.ownerId, ownerId),
+        isNull(transactions.deletedAt),
+        gte(transactions.date, from),
+        lte(transactions.date, to),
+      ),
+    )
+    .orderBy(transactions.date)
+    .all();
+  const splits = splitsOf(
+    db,
+    rows.map((r) => r.id),
+  );
+  return rows.map((r) => ({
+    ...r,
+    splits: splits
+      .filter((s) => s.transactionId === r.id)
+      .map((s) => ({ id: s.id, personId: s.personId, amountCents: s.amountCents })),
+  }));
+}
+
+type Loaded = ReturnType<typeof loadTransactions>[number];
+const toReportRow = (t: Loaded): ReportRow => ({
+  id: t.id,
+  type: t.type,
+  amountCents: t.amountCents,
+  date: t.date,
+  categoryId: t.categoryId,
+  cardId: t.cardId,
+  accountId: t.accountId,
+  splits: t.splits,
+});
+
+function labels(db: Conn, ownerId: string, groupBy: ReportGroupBy): Map<string, string> {
+  const pick = (rows: { id: string; name: string }[]) => new Map(rows.map((r) => [r.id, r.name]));
+  const m =
+    groupBy === 'category'
+      ? pick(
+          db
+            .select({ id: categories.id, name: categories.name })
+            .from(categories)
+            .where(eq(categories.ownerId, ownerId))
+            .all(),
+        )
+      : groupBy === 'card'
+        ? pick(
+            db
+              .select({ id: cards.id, name: cards.name })
+              .from(cards)
+              .where(eq(cards.ownerId, ownerId))
+              .all(),
+          )
+        : groupBy === 'account'
+          ? pick(
+              db
+                .select({ id: accounts.id, name: accounts.name })
+                .from(accounts)
+                .where(eq(accounts.ownerId, ownerId))
+                .all(),
+            )
+          : groupBy === 'person'
+            ? pick(
+                db
+                  .select({ id: people.id, name: people.name })
+                  .from(people)
+                  .where(eq(people.ownerId, ownerId))
+                  .all(),
+              )
+            : new Map<string, string>();
+  const none = {
+    category: 'Sem categoria',
+    card: 'Sem cartão',
+    account: 'Sem conta',
+    person: 'Sem pessoa',
+    month: '',
+  };
+  m.set(NO_GROUP, none[groupBy]);
+  return m;
+}
+
+export function reportSummary(
+  db: Conn,
+  ownerId: string,
+  from: string,
+  to: string,
+  groupBy: ReportGroupBy,
+) {
+  const self = getSelfPerson(db, ownerId);
+  const rows = loadTransactions(db, ownerId, from, to).map(toReportRow);
+  const r = summarizeReport(rows, groupBy, self.id);
+  const names = labels(db, ownerId, groupBy);
+  return {
+    from,
+    to,
+    groupBy,
+    totals: r.totals,
+    groups: r.groups.map((g) => ({ ...g, label: names.get(g.key) ?? g.key })),
+  };
+}
+
+export function reportDrilldown(
+  db: Conn,
+  ownerId: string,
+  from: string,
+  to: string,
+  groupBy: ReportGroupBy,
+  key: string,
+) {
+  return loadTransactions(db, ownerId, from, to).filter(
+    (t) =>
+      ['expense', 'refund', 'income'].includes(t.type) &&
+      groupKeysOf(toReportRow(t), groupBy).includes(key),
+  );
+}
+
+export function endOf(month: string): string {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  return `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
+}
+
+export function accountBalances(db: Conn, ownerId: string, month: string) {
+  const end = endOf(month);
+  const accs = db
+    .select()
+    .from(accounts)
+    .where(and(eq(accounts.ownerId, ownerId), isNull(accounts.deletedAt)))
+    .all();
+  if (accs.length === 0) return [];
+  const movs = db
+    .select({
+      accountId: transactions.accountId,
+      type: transactions.type,
+      amountCents: transactions.amountCents,
+      status: transactions.status,
+      date: transactions.date,
+      direction: transactions.transferDirection,
+    })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.ownerId, ownerId),
+        isNull(transactions.deletedAt),
+        inArray(
+          transactions.accountId,
+          accs.map((a) => a.id),
+        ),
+      ),
+    )
+    .all();
+  const recv = db
+    .select({
+      accountId: receivablePayments.accountId,
+      amountCents: receivablePayments.amountCents,
+    })
+    .from(receivablePayments)
+    .where(and(eq(receivablePayments.ownerId, ownerId), isNull(receivablePayments.deletedAt)))
+    .all();
+  return accs.map((a) => {
+    const mine = movs.filter((m) => m.accountId === a.id);
+    const received = recv
+      .filter((r) => r.accountId === a.id)
+      .map((r) => ({ type: 'income', amountCents: r.amountCents }));
+    const dir = (m: (typeof mine)[number]) => ({
+      type: m.type,
+      amountCents: m.amountCents,
+      direction: m.direction === 'in' ? ('in' as const) : null,
+    });
+    const paid = mine.filter((m) => m.status === 'paid').map(dir);
+    const pending = mine.filter((m) => m.status === 'pending' && m.date <= end).map(dir);
+    const balance = accountBalance(a.openingBalanceCents, [...paid, ...received]);
+    return {
+      id: a.id,
+      name: a.name,
+      type: a.type,
+      balanceCents: balance,
+      projectedCents: accountBalance(balance, pending),
+    };
+  });
+}
+
+/** Resumo do dashboard num único request. */
+export function dashboardSummary(db: Conn, ownerId: string, month: string, today: string) {
+  const self = getSelfPerson(db, ownerId);
+  const spend = selfSpendByCategory(db, ownerId, month);
+  const selfSpendCents = [...spend.values()].reduce((a, v) => a + v, 0);
+
+  const cardNames = new Map(
+    db
+      .select({ id: cards.id, name: cards.name })
+      .from(cards)
+      .where(eq(cards.ownerId, ownerId))
+      .all()
+      .map((c) => [c.id, c.name]),
+  );
+  const invRows = db
+    .select({ id: invoices.id })
+    .from(invoices)
+    .where(and(eq(invoices.ownerId, ownerId), isNull(invoices.deletedAt)))
+    .all();
+  const openInvoices = invRows
+    .map((r) => invoiceSummary(db, ownerId, r.id, today))
+    .filter(
+      (s) => s.status !== 'paid' && (s.items.length > 0 || s.invoice.carriedBalanceCents !== 0),
+    )
+    .map((s) => ({
+      invoiceId: s.invoice.id,
+      cardId: s.invoice.cardId,
+      cardName: cardNames.get(s.invoice.cardId) ?? '',
+      referenceMonth: s.invoice.referenceMonth,
+      closingDate: s.invoice.closingDate,
+      dueDate: s.invoice.dueDate,
+      status: s.status,
+      totalCents: s.totalCents,
+      payableCents: s.payableCents,
+      ownerCents: s.ownerCents,
+      thirdPartyCents: s.totalCents - s.ownerCents,
+      byPerson: s.byPerson,
+      items: s.items,
+    }))
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+
+  const names = new Map(
+    db
+      .select({ id: people.id, name: people.name })
+      .from(people)
+      .where(eq(people.ownerId, ownerId))
+      .all()
+      .map((p) => [p.id, p.name]),
+  );
+  const due = new Map<string, { receivablesCents: number; openInvoicesCents: number }>();
+  const bump = (id: string, k: 'receivablesCents' | 'openInvoicesCents', v: number) => {
+    const cur = due.get(id) ?? { receivablesCents: 0, openInvoicesCents: 0 };
+    cur[k] += v;
+    due.set(id, cur);
+  };
+  const recs = db
+    .select()
+    .from(receivables)
+    .where(and(eq(receivables.ownerId, ownerId), isNull(receivables.deletedAt)))
+    .all();
+  const receivableInvoices = new Set(recs.map((r) => r.invoiceId));
+  for (const r of recs) bump(r.personId, 'receivablesCents', r.amountCents - r.receivedCents);
+  for (const inv of openInvoices) {
+    if (receivableInvoices.has(inv.invoiceId)) continue; // já virou recebível ao fechar
+    for (const p of inv.byPerson)
+      if (p.personId !== self.id) bump(p.personId, 'openInvoicesCents', p.amountCents);
+  }
+  const duePerPerson = [...due.entries()]
+    .map(([personId, v]) => ({
+      personId,
+      name: names.get(personId) ?? '',
+      ...v,
+      totalCents: v.receivablesCents + v.openInvoicesCents,
+    }))
+    .filter((p) => p.totalCents !== 0);
+
+  const next = addMonths(`${month}-01`, 1).slice(0, 7);
+  const items: ProjectionItem[] = openInvoices.map((i) => ({
+    dueDate: i.dueDate,
+    splits: i.byPerson,
+  }));
+  const nextPending: TxRow[] = db
+    .select()
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.ownerId, ownerId),
+        isNull(transactions.deletedAt),
+        eq(transactions.status, 'pending'),
+        eq(transactions.type, 'expense'),
+        isNull(transactions.cardId),
+        like(transactions.date, `${next}-%`),
+      ),
+    )
+    .all();
+  const pendingSplits = splitsOf(
+    db,
+    nextPending.map((t) => t.id),
+  );
+  for (const t of nextPending)
+    items.push({ dueDate: t.date, splits: pendingSplits.filter((s) => s.transactionId === t.id) });
+
+  const total = (k: 'totalCents' | 'ownerCents' | 'thirdPartyCents') =>
+    openInvoices.reduce((a, i) => a + i[k], 0);
+  return {
+    month,
+    accounts: accountBalances(db, ownerId, month),
+    selfSpendCents,
+    openInvoices: openInvoices.map(({ items: _i, byPerson: _b, ...rest }) => rest),
+    openInvoicesTotal: {
+      totalCents: total('totalCents'),
+      ownerCents: total('ownerCents'),
+      thirdPartyCents: total('thirdPartyCents'),
+    },
+    duePerPerson,
+    nextMonth: projectMonth({ month: next, selfId: self.id, items }),
+  };
+}

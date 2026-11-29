@@ -5,7 +5,10 @@ import type { DB } from './db/client.ts';
 import { drafts, invoices } from './db/schema.ts';
 import type { Logger } from './lib/logger.ts';
 import { closeInvoice } from './services/finance.ts';
+import { runNotifications as notify } from './services/notifications.ts';
+import { runRecurrences } from './services/planning.ts';
 import { purgeOldMessages } from './telegram/bot.ts';
+import type { TelegramClient } from './telegram/client.ts';
 
 /** Rotina diária: fecha faturas vencidas no ciclo, expira rascunhos e apaga texto bruto > 90 dias. */
 export function runDaily(db: DB, ownerId: string, now: Date, logger: Logger) {
@@ -29,16 +32,35 @@ export function runDaily(db: DB, ownerId: string, now: Date, logger: Logger) {
     .where(and(eq(drafts.status, 'pending'), lt(drafts.expiresAt, now.toISOString())))
     .run().changes;
   const purged = purgeOldMessages(db, now);
-  logger.info('cron.daily', { closed: toClose.length, expired, purged });
-  return { closed: toClose.length, expired, purged };
+  const recurrences = runRecurrences(db, ownerId, today, 'cron').created;
+  logger.info('cron.daily', { closed: toClose.length, expired, purged, recurrences });
+  return { closed: toClose.length, expired, purged, recurrences };
 }
 
-export function startCron(db: DB, ownerId: string, logger: Logger): () => void {
+/** Avisos pelo Telegram (D-1, orçamento, resumo semanal). */
+export function runNotifications(
+  db: DB,
+  ownerId: string,
+  now: Date,
+  telegram: TelegramClient,
+  logger: Logger,
+) {
+  return notify(db, ownerId, toSaoPauloDate(now), telegram, logger);
+}
+
+export function startCron(
+  db: DB,
+  ownerId: string,
+  logger: Logger,
+  telegram: TelegramClient,
+): () => void {
   const task = cron.schedule(
     '0 9 * * *',
-    () => {
+    async () => {
       try {
-        runDaily(db, ownerId, new Date(), logger);
+        const now = new Date();
+        runDaily(db, ownerId, now, logger);
+        await runNotifications(db, ownerId, now, telegram, logger);
       } catch (err) {
         logger.error('cron.daily_failed', { error: err instanceof Error ? err.name : 'unknown' });
       }

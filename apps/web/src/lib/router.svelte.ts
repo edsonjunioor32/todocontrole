@@ -1,9 +1,19 @@
-export type RouteName = 'home' | 'transactions' | 'invoices' | 'people' | 'registry' | 'settings';
+export type RouteName =
+  | 'home'
+  | 'transactions'
+  | 'invoices'
+  | 'planning'
+  | 'reports'
+  | 'people'
+  | 'registry'
+  | 'settings';
 
 export const ROUTES: { name: RouteName; label: string }[] = [
   { name: 'home', label: 'Início' },
   { name: 'transactions', label: 'Lançamentos' },
   { name: 'invoices', label: 'Faturas' },
+  { name: 'planning', label: 'Planejamento' },
+  { name: 'reports', label: 'Relatórios' },
   { name: 'people', label: 'Pessoas' },
   { name: 'registry', label: 'Cadastros' },
   { name: 'settings', label: 'Ajustes' },

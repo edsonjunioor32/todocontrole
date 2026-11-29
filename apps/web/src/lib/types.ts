@@ -151,3 +151,181 @@ export interface Receivable {
   status: 'pending' | 'partial' | 'received';
   createdAt: string;
 }
+
+// ---------------- planejamento ----------------
+export interface Budget {
+  id: string;
+  categoryId: string;
+  month: string;
+  limitCents: number;
+}
+
+export type BudgetLevel = 'ok' | 'warning' | 'exceeded';
+
+export interface BudgetStatusRow {
+  budgetId: string;
+  categoryId: string;
+  categoryName: string;
+  month: string;
+  limitCents: number;
+  spentCents: number;
+  remainingCents: number;
+  percent: number;
+  level: BudgetLevel;
+}
+
+export interface GoalContribution {
+  id: string;
+  goalId: string;
+  amountCents: number;
+  date: string;
+  note: string | null;
+}
+
+export interface Goal {
+  id: string;
+  name: string;
+  targetCents: number;
+  currentCents: number;
+  deadline: string | null;
+  color: string | null;
+  accountId: string | null;
+  progressPercent: number;
+  contributions?: GoalContribution[];
+}
+
+export type RecurrenceRule =
+  | { freq: 'monthly'; day: number }
+  | { freq: 'weekly'; day: number }
+  | { freq: 'yearly'; day: number; month: number };
+
+export interface Recurrence {
+  id: string;
+  description: string;
+  type: 'expense' | 'income';
+  rule: RecurrenceRule;
+  estimatedCents: number;
+  accountId: string | null;
+  cardId: string | null;
+  categoryId: string | null;
+  splits: SplitShareInput[];
+  startDate: string;
+  endDate: string | null;
+}
+
+export type RecurrenceInput = Omit<Recurrence, 'id'>;
+
+// ---------------- relatórios / resumo ----------------
+export type ReportGroupBy = 'category' | 'month' | 'card' | 'account' | 'person';
+
+export interface ReportTotals {
+  expenseCents: number;
+  refundCents: number;
+  netExpenseCents: number;
+  incomeCents: number;
+  selfExpenseCents: number;
+  thirdPartyExpenseCents: number;
+  count: number;
+}
+
+export interface ReportGroup extends ReportTotals {
+  key: string;
+  label: string;
+}
+
+export interface ReportSummary {
+  from: string;
+  to: string;
+  groupBy: ReportGroupBy;
+  totals: ReportTotals;
+  groups: ReportGroup[];
+}
+
+export interface ReportQuery {
+  from: string;
+  to: string;
+  groupBy: ReportGroupBy;
+}
+
+export interface DashboardInvoice {
+  invoiceId: string;
+  cardId: string;
+  cardName: string;
+  referenceMonth: string;
+  closingDate: string;
+  dueDate: string;
+  status: InvoiceStatus;
+  totalCents: number;
+  payableCents: number;
+  ownerCents: number;
+  thirdPartyCents: number;
+}
+
+export interface DashboardSummary {
+  month: string;
+  accounts: {
+    id: string;
+    name: string;
+    type: Account['type'];
+    balanceCents: number;
+    projectedCents: number;
+  }[];
+  selfSpendCents: number;
+  openInvoices: DashboardInvoice[];
+  openInvoicesTotal: { totalCents: number; ownerCents: number; thirdPartyCents: number };
+  duePerPerson: {
+    personId: string;
+    name: string;
+    receivablesCents: number;
+    openInvoicesCents: number;
+    totalCents: number;
+  }[];
+  nextMonth: { month: string; totalCents: number; ownerCents: number; receivableCents: number };
+}
+
+// ---------------- dados ----------------
+export interface StatementImportInput {
+  content: string;
+  format?: 'ofx' | 'csv';
+  accountId?: string | null;
+  cardId?: string | null;
+  categoryId?: string | null;
+  invertSign?: boolean;
+  dryRun: boolean;
+}
+
+export interface StatementPreviewRow {
+  date: string;
+  description: string;
+  amountCents: number;
+  type: 'expense' | 'income' | 'refund';
+  duplicate: boolean;
+  reason: 'fitid' | 'hash' | null;
+  fitId?: string;
+}
+
+export interface StatementImportResult {
+  dryRun: boolean;
+  total: number;
+  toImport: number;
+  duplicates: number;
+  created: number;
+  errors: string[];
+  rows: StatementPreviewRow[];
+}
+
+export interface LegacyImportResult {
+  dryRun: boolean;
+  report: { counts: Record<string, number>; skipped: number; warnings: string[] };
+}
+
+export interface BackupImportResult {
+  mode: 'merge' | 'replace';
+  inserted: Record<string, number>;
+}
+
+export interface TelegramStatus {
+  linked: boolean;
+  chatId: string | null;
+  linkedAt: string | null;
+}

@@ -630,3 +630,148 @@ input[aria-invalid='true'] {
   margin: 6px 0;
   user-select: all;
 }
+
+/* ---------- logos (monogramas locais) ---------- */
+.logo {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  text-transform: none;
+}
+.logo-flag {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  padding: 1px 3px;
+  border-radius: 4px;
+  font-size: 7px;
+  font-weight: 800;
+  border: 1px solid var(--panel);
+}
+.with-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* ---------- drill-down ---------- */
+.drill {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  margin: 0 -8px;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.drill.stack {
+  flex-direction: column;
+  align-items: stretch;
+}
+.drill:hover {
+  background: var(--panel-2);
+}
+.drill.big {
+  font-size: 28px;
+  font-weight: 800;
+}
+
+/* ---------- medidores ---------- */
+.meter {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--panel-3);
+  overflow: hidden;
+}
+.meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+.meter-fill.warning {
+  background: var(--amber);
+}
+.meter-fill.exceeded {
+  background: var(--red);
+}
+.badge.level-ok {
+  background: var(--accent-light);
+  color: var(--accent);
+}
+.badge.level-warning {
+  background: var(--amber-light);
+  color: var(--amber);
+}
+.badge.level-exceeded {
+  background: var(--red-light);
+  color: var(--red);
+}
+
+/* ---------- gráficos ---------- */
+.chart {
+  margin: 0 0 16px;
+}
+.chart-label,
+.chart-value {
+  fill: var(--text-soft);
+  font-size: 13px;
+}
+.chart-bar {
+  fill: var(--accent);
+}
+.donut-body {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.legend {
+  flex: 1;
+  min-width: 180px;
+}
+.swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  margin-right: 8px;
+  vertical-align: -1px;
+}
+
+/* ---------- tabelas ---------- */
+.table-wrap {
+  overflow-x: auto;
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.table th,
+.table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.table tr.dup td {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+.danger-zone {
+  border-color: var(--red);
+}

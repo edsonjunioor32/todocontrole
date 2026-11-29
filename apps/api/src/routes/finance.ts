@@ -1,0 +1,404 @@
+import {
+  applyReceivablePayment,
+  billingSummary,
+  computeSplits,
+  ISODateSchema,
+  PositiveCents,
+  SplitShareSchema,
+  toSaoPauloDate,
+  TransactionInput,
+} from '@todocontrole/core';
+import { and, desc, eq, gte, isNull, like, sql } from 'drizzle-orm';
+import { Hono } from 'hono';
+import { z } from 'zod';
+import type { AuthVars } from '../auth/sessions.ts';
+import type { DB } from '../db/client.ts';
+import {
+  accounts,
+  invoices,
+  people,
+  receivablePayments,
+  receivables,
+  transactions,
+} from '../db/schema.ts';
+import { audit, HttpError, newId, nowIso } from '../lib/util.ts';
+import {
+  closeInvoice,
+  createTransaction,
+  getCard,
+  getSelfPerson,
+  insertSplits,
+  invoiceSummary,
+  recomputeCarry,
+  softDeleteTransactions,
+  splitsOf,
+} from '../services/finance.ts';
+import { parseBody } from './validate.ts';
+
+type App = Hono<{ Variables: AuthVars }>;
+
+export function transactionRoutes(db: DB): App {
+  const app: App = new Hono();
+  const find = (ownerId: string, id: string) => {
+    const row = db
+      .select()
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.id, id),
+          eq(transactions.ownerId, ownerId),
+          isNull(transactions.deletedAt),
+        ),
+      )
+      .get();
+    if (!row) throw new HttpError(404, 'lançamento não encontrado');
+    return row;
+  };
+
+  app.get('/', (c) => {
+    const month = c.req.query('month');
+    const cardId = c.req.query('cardId');
+    if (month && !/^\d{4}-\d{2}$/.test(month)) throw new HttpError(422, 'month deve ser YYYY-MM');
+    const conds = [eq(transactions.ownerId, c.get('ownerId')), isNull(transactions.deletedAt)];
+    if (month) conds.push(like(transactions.date, `${month}-%`));
+    if (cardId) conds.push(eq(transactions.cardId, cardId));
+    const rows = db
+      .select()
+      .from(transactions)
+      .where(and(...conds))
+      .orderBy(desc(transactions.date))
+      .limit(1000)
+      .all();
+    const splits = splitsOf(
+      db,
+      rows.map((r) => r.id),
+    );
+    return c.json({
+      data: rows.map((r) => ({ ...r, splits: splits.filter((s) => s.transactionId === r.id) })),
+    });
+  });
+
+  app.get('/:id', (c) => {
+    const row = find(c.get('ownerId'), c.req.param('id'));
+    return c.json({ data: { ...row, splits: splitsOf(db, [row.id]) } });
+  });
+
+  app.post('/', async (c) => {
+    const input = await parseBody(c, TransactionInput);
+    const ownerId = c.get('ownerId');
+    if (input.accountId) {
+      const acc = db
+        .select({ id: accounts.id })
+        .from(accounts)
+        .where(
+          and(
+            eq(accounts.id, input.accountId),
+            eq(accounts.ownerId, ownerId),
+            isNull(accounts.deletedAt),
+          ),
+        )
+        .get();
+      if (!acc) throw new HttpError(404, 'conta não encontrada');
+    }
+    const r = createTransaction(db, ownerId, input, 'web');
+    return c.json({ data: r }, r.idempotent ? 200 : 201);
+  });
+
+  const Patch = z
+    .object({
+      description: z.string().trim().min(1).max(200),
+      categoryId: z.string().nullable(),
+      status: z.enum(['paid', 'pending']),
+      note: z.string().max(1000).nullable(),
+      date: ISODateSchema,
+      invoiceId: z.string(),
+      amountCents: PositiveCents,
+      splits: z.array(SplitShareSchema).max(20),
+    })
+    .partial();
+
+  app.patch('/:id', async (c) => {
+    const ownerId = c.get('ownerId');
+    const before = find(ownerId, c.req.param('id'));
+    const p = await parseBody(c, Patch);
+    if (p.invoiceId) {
+      const inv = db
+        .select()
+        .from(invoices)
+        .where(
+          and(
+            eq(invoices.id, p.invoiceId),
+            eq(invoices.ownerId, ownerId),
+            isNull(invoices.deletedAt),
+          ),
+        )
+        .get();
+      if (!inv || inv.cardId !== before.cardId)
+        throw new HttpError(422, 'fatura inválida para este cartão');
+    }
+    db.transaction((tx) => {
+      const { splits, ...fields } = p;
+      tx.update(transactions)
+        .set({ ...fields, updatedAt: nowIso() })
+        .where(eq(transactions.id, before.id))
+        .run();
+      if (splits !== undefined || p.amountCents !== undefined) {
+        const amount = p.amountCents ?? before.amountCents;
+        const self = getSelfPerson(tx, ownerId);
+        const current = splitsOf(tx, [before.id]);
+        const shares =
+          splits ??
+          current
+            .filter((s) => s.personId !== self.id)
+            .map((s) => ({
+              personId: s.personId,
+              percent: (Math.abs(s.amountCents) * 100) / Math.max(1, before.amountCents),
+            }));
+        const sign = before.type === 'refund' ? -1 : 1;
+        const next = computeSplits(sign * amount, self.id, shares);
+        tx.run(
+          sql`UPDATE transaction_splits SET deleted_at = ${nowIso()} WHERE transaction_id = ${before.id} AND deleted_at IS NULL`,
+        );
+        insertSplits(tx, ownerId, before.id, next);
+      }
+      audit(tx, ownerId, 'web', 'transactions', before.id, 'update', before, p);
+    });
+    const after = find(ownerId, before.id);
+    return c.json({ data: { ...after, splits: splitsOf(db, [after.id]) } });
+  });
+
+  /** scope: this | following | all (para grupos de parcelamento). */
+  app.delete('/:id', (c) => {
+    const ownerId = c.get('ownerId');
+    const row = find(ownerId, c.req.param('id'));
+    const scope = c.req.query('scope') ?? 'this';
+    if (!['this', 'following', 'all'].includes(scope)) throw new HttpError(422, 'scope inválido');
+    let ids = [row.id];
+    if (row.installmentGroupId && scope !== 'this') {
+      const group = db
+        .select({ id: transactions.id, n: transactions.installmentNumber })
+        .from(transactions)
+        .where(
+          and(
+            eq(transactions.installmentGroupId, row.installmentGroupId),
+            isNull(transactions.deletedAt),
+            ...(scope === 'following'
+              ? [gte(transactions.installmentNumber, row.installmentNumber ?? 1)]
+              : []),
+          ),
+        )
+        .all();
+      ids = group.map((g) => g.id);
+    }
+    db.transaction((tx) => softDeleteTransactions(tx, ownerId, ids, 'web'));
+    return c.json({ data: { deleted: ids.length } });
+  });
+
+  return app;
+}
+
+export function invoiceRoutes(db: DB, now: () => Date): App {
+  const app: App = new Hono();
+  const today = () => toSaoPauloDate(now());
+
+  app.get('/', (c) => {
+    const ownerId = c.get('ownerId');
+    const cardId = c.req.query('cardId');
+    const rows = db
+      .select()
+      .from(invoices)
+      .where(
+        and(
+          eq(invoices.ownerId, ownerId),
+          isNull(invoices.deletedAt),
+          ...(cardId ? [eq(invoices.cardId, cardId)] : []),
+        ),
+      )
+      .orderBy(desc(invoices.dueDate))
+      .all();
+    return c.json({
+      data: rows.map((r) => {
+        const { items: _items, ...s } = invoiceSummary(db, ownerId, r.id, today());
+        return s;
+      }),
+    });
+  });
+
+  app.get('/:id', (c) =>
+    c.json({ data: invoiceSummary(db, c.get('ownerId'), c.req.param('id'), today()) }),
+  );
+
+  const Adjust = z
+    .object({ closingDate: ISODateSchema, dueDate: ISODateSchema })
+    .partial()
+    .refine((v) => v.closingDate || v.dueDate, 'informe closingDate ou dueDate');
+
+  app.patch('/:id', async (c) => {
+    const ownerId = c.get('ownerId');
+    const before = invoiceSummary(db, ownerId, c.req.param('id'), today()).invoice;
+    const p = await parseBody(c, Adjust);
+    const closing = p.closingDate ?? before.closingDate;
+    const due = p.dueDate ?? before.dueDate;
+    if (due < closing) throw new HttpError(422, 'vencimento antes do fechamento');
+    db.update(invoices)
+      .set({ closingDate: closing, dueDate: due, manualOverride: true, updatedAt: nowIso() })
+      .where(eq(invoices.id, before.id))
+      .run();
+    audit(db, ownerId, 'web', 'invoices', before.id, 'adjust', before, p);
+    return c.json({ data: invoiceSummary(db, ownerId, before.id, today()) });
+  });
+
+  app.post('/:id/close', (c) => {
+    const r = closeInvoice(db, c.get('ownerId'), c.req.param('id'), today(), 'web');
+    return c.json({ data: r });
+  });
+
+  const Pay = z.object({
+    amountCents: PositiveCents,
+    accountId: z.string().min(1),
+    date: ISODateSchema.optional(),
+  });
+
+  /** Pagamento de fatura é transferência (conta → cartão), não despesa. */
+  app.post('/:id/payments', async (c) => {
+    const ownerId = c.get('ownerId');
+    const s = invoiceSummary(db, ownerId, c.req.param('id'), today());
+    const p = await parseBody(c, Pay);
+    const acc = db
+      .select()
+      .from(accounts)
+      .where(
+        and(
+          eq(accounts.id, p.accountId),
+          eq(accounts.ownerId, ownerId),
+          isNull(accounts.deletedAt),
+        ),
+      )
+      .get();
+    if (!acc) throw new HttpError(404, 'conta não encontrada');
+    const card = getCard(db, ownerId, s.invoice.cardId);
+    const id = newId();
+    db.transaction((tx) => {
+      tx.insert(transactions)
+        .values({
+          id,
+          ownerId,
+          type: 'invoice_payment',
+          description: `Pagamento fatura ${card.name} ${s.invoice.referenceMonth}`,
+          amountCents: p.amountCents,
+          date: p.date ?? today(),
+          accountId: acc.id,
+          cardId: card.id,
+          invoiceId: s.invoice.id,
+          status: 'paid',
+          source: 'app',
+        })
+        .run();
+      recomputeCarry(tx, ownerId, s.invoice.id, today());
+      audit(tx, ownerId, 'web', 'invoices', s.invoice.id, 'payment', undefined, {
+        amountCents: p.amountCents,
+      });
+    });
+    return c.json({ data: invoiceSummary(db, ownerId, s.invoice.id, today()) }, 201);
+  });
+
+  app.get('/:id/billing/:personId', (c) => {
+    const ownerId = c.get('ownerId');
+    const s = invoiceSummary(db, ownerId, c.req.param('id'), today());
+    const person = db
+      .select()
+      .from(people)
+      .where(and(eq(people.id, c.req.param('personId')), eq(people.ownerId, ownerId)))
+      .get();
+    if (!person) throw new HttpError(404, 'pessoa não encontrada');
+    const self = getSelfPerson(db, ownerId);
+    const splits = splitsOf(
+      db,
+      s.items.map((i) => i.id),
+    ).filter((x) => x.personId === person.id);
+    const items = splits.map((sp) => ({
+      description: s.items.find((i) => i.id === sp.transactionId)?.description ?? '',
+      amountCents: sp.amountCents,
+    }));
+    const text = billingSummary({
+      personName: person.name,
+      invoiceLabel: s.invoice.referenceMonth,
+      items,
+      pixKey: self.pixKey,
+    });
+    return c.json({ data: { text } });
+  });
+
+  return app;
+}
+
+export function receivableRoutes(db: DB): App {
+  const app: App = new Hono();
+
+  app.get('/', (c) => {
+    const ownerId = c.get('ownerId');
+    const personId = c.req.query('personId');
+    const rows = db
+      .select()
+      .from(receivables)
+      .where(
+        and(
+          eq(receivables.ownerId, ownerId),
+          isNull(receivables.deletedAt),
+          ...(personId ? [eq(receivables.personId, personId)] : []),
+        ),
+      )
+      .all();
+    return c.json({ data: rows });
+  });
+
+  const Payment = z.object({
+    amountCents: PositiveCents,
+    date: ISODateSchema,
+    accountId: z.string().min(1).optional(),
+  });
+
+  /** Recebimento é reembolso, não receita. */
+  app.post('/:id/payments', async (c) => {
+    const ownerId = c.get('ownerId');
+    const r = db
+      .select()
+      .from(receivables)
+      .where(
+        and(
+          eq(receivables.id, c.req.param('id')),
+          eq(receivables.ownerId, ownerId),
+          isNull(receivables.deletedAt),
+        ),
+      )
+      .get();
+    if (!r) throw new HttpError(404, 'recebível não encontrado');
+    const p = await parseBody(c, Payment);
+    let next;
+    try {
+      next = applyReceivablePayment(r, p.amountCents);
+    } catch (err) {
+      throw new HttpError(422, err instanceof Error ? err.message : 'pagamento inválido');
+    }
+    db.transaction((tx) => {
+      tx.insert(receivablePayments)
+        .values({
+          id: newId(),
+          ownerId,
+          receivableId: r.id,
+          amountCents: p.amountCents,
+          date: p.date,
+          accountId: p.accountId ?? null,
+        })
+        .run();
+      tx.update(receivables)
+        .set({ ...next, updatedAt: nowIso() })
+        .where(eq(receivables.id, r.id))
+        .run();
+      audit(tx, ownerId, 'web', 'receivables', r.id, 'payment', r, next);
+    });
+    return c.json({ data: { ...r, ...next } }, 201);
+  });
+
+  return app;
+}

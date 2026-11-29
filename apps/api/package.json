@@ -1,0 +1,33 @@
+{
+  "name": "@todocontrole/api",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "node build/server.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "build": "esbuild src/server.ts src/db/migrate.ts --bundle --platform=node --target=node24 --format=esm --outdir=build --external:better-sqlite3 --banner:js=\"import{createRequire}from'module';const require=createRequire(import.meta.url);\"",
+    "hash-password": "tsx src/auth/hash-password.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.19.5",
+    "@todocontrole/core": "2.0.0",
+    "better-sqlite3": "^12.4.1",
+    "drizzle-orm": "^0.44.7",
+    "hono": "^4.10.4",
+    "node-cron": "^4.2.1",
+    "ulid": "^3.0.1",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "drizzle-kit": "^0.31.6",
+    "esbuild": "^0.25.11",
+    "tsx": "^4.20.6"
+  }
+}

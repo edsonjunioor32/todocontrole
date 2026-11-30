@@ -63,11 +63,13 @@
           source: sourceFilter,
         }),
       ]);
-      if (id !== loadId) return;
+      if (id !== loadId) return false;
       refs = loadedRefs;
       summary = result;
+      return true;
     } catch (err) {
       if (id === loadId) error = errorMessage(err);
+      return false;
     } finally {
       if (id === loadId) loading = false;
     }
@@ -125,8 +127,7 @@
     savedOwnerId = null;
     try {
       await api.transactions.update(item.id, { splits: [{ personId, percent: 100 }] });
-      savedOwnerId = item.id;
-      await load(true);
+      if (await load(true)) savedOwnerId = item.id;
     } catch (err) {
       select.value = previous;
       ownerError = errorMessage(err);

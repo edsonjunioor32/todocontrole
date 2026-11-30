@@ -42,12 +42,16 @@
   let editing = $state<Transaction | null>(null);
   let opening = $state<string | null>(null);
   let editError = $state<string | null>(null);
+  let savingOwner = $state<string | null>(null);
+  let ownerError = $state<string | null>(null);
+  let ownerErrorId = $state<string | null>(null);
+  let ownerNotice = $state('');
   let loadId = 0;
 
   // A agregação vive no core (summarizeMonthlyExpenses) e chega pronta da API.
-  async function load() {
+  async function load(quiet = false) {
     const id = ++loadId;
-    loading = true;
+    if (!quiet) loading = true;
     error = null;
     try {
       const [loadedRefs, result] = await Promise.all([
@@ -110,6 +114,27 @@
     return refs?.people.find((person) => person.id === id)?.name ?? 'Responsável não identificado';
   }
 
+  async function changeOwner(item: ExpenseItem, event: Event) {
+    const select = event.currentTarget as HTMLSelectElement;
+    const previous = itemShares(item)[0]?.personId;
+    if (!previous || savingOwner || select.value === previous) return;
+    const personId = select.value;
+    savingOwner = item.id;
+    ownerErrorId = item.id;
+    ownerError = null;
+    ownerNotice = '';
+    try {
+      await api.transactions.update(item.id, { splits: [{ personId, percent: 100 }] });
+      ownerNotice = `Responsável alterado para ${personLabel(personId)}.`;
+      await load(true);
+    } catch (err) {
+      select.value = previous;
+      ownerError = errorMessage(err);
+    } finally {
+      savingOwner = null;
+    }
+  }
+
   async function openEdit(id: string) {
     if (opening) return;
     opening = id;
@@ -147,6 +172,7 @@
   </Topbar>
 
   <div class="content">
+    <p class="sr-only" role="status">{ownerNotice}</p>
     <section class="card section monthly-expenses-intro">
       <div>
         <h2>{formatMonth(month)}</h2>
@@ -250,6 +276,7 @@
               </thead>
               <tbody>
                 {#each group.items as item (item.id)}
+                  {@const shares = itemShares(item)}
                   <tr>
                     <td><strong>{item.description}</strong><small>
                       {formatDate(item.date)} · {statusLabel(item)}
@@ -257,12 +284,28 @@
                       {#if item.categoryId} · {nameOf(refs?.categories ?? [], item.categoryId)}{/if}
                     </small></td>
                     <td class="responsible-cell">
-                      {#each itemShares(item) as share}
-                        <span>{personLabel(share.personId)} <b>{formatBRL(share.amountCents)}</b></span>
-                      {/each}
+                      {#if shares.length === 1 && shares[0]?.personId && refs?.people.some((person) => person.id === shares[0]?.personId)}
+                        <select
+                          class="owner-select"
+                          aria-label={`Responsável por ${item.description}`}
+                          value={shares[0].personId}
+                          disabled={savingOwner !== null || opening !== null}
+                          onchange={(event) => changeOwner(item, event)}
+                        >
+                          {#each refs.people as person (person.id)}
+                            <option value={person.id}>{personLabel(person.id)}</option>
+                          {/each}
+                        </select>
+                        {#if savingOwner === item.id}<small>Salvando…</small>{/if}
+                      {:else}
+                        {#each shares as share}
+                          <span>{personLabel(share.personId)} <b>{formatBRL(share.amountCents)}</b></span>
+                        {/each}
+                      {/if}
+                      {#if ownerError && ownerErrorId === item.id}<small role="alert">{ownerError}</small>{/if}
                     </td>
                     <td class="amount-cell {item.type === 'refund' ? 'positive' : 'negative'}">{formatBRL(item.signedCents)}</td>
-                    <td><button type="button" class="icon-button" title="Editar lançamento" aria-label={`Editar ${item.description}`} disabled={opening !== null} onclick={() => openEdit(item.id)}><Icon name="edit" size={16} /></button></td>
+                    <td><button type="button" class="icon-button" title="Editar lançamento" aria-label={`Editar ${item.description}`} disabled={opening !== null || savingOwner !== null} onclick={() => openEdit(item.id)}><Icon name="edit" size={16} /></button></td>
                   </tr>
                 {/each}
               </tbody>
@@ -383,6 +426,10 @@
   }
 
   .responsible-cell span { display: block; }
+  .owner-select {
+    width: min(100%, 190px);
+    min-height: 36px;
+  }
   .monthly-expenses-table td small { display: block; color: var(--text-muted); }
   .monthly-expenses-table strong, .responsible-cell { overflow-wrap: anywhere; }
   .responsible-grid strong, .responsible-cell b, .amount-cell { font-variant-numeric: tabular-nums; }

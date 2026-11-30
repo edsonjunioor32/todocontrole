@@ -1,5 +1,6 @@
 # Uso na VPS (a partir da raiz do repositório):
-#   docker compose -f deploy/docker-compose.yml up -d --build
+#   ./deploy/deploy.sh <sha-curto>   (build + healthcheck + rollback automático)
+#   rollback manual: IMAGE_TAG=<tag> docker compose -f deploy/docker-compose.yml up -d --no-build
 name: todocontrole
 
 services:
@@ -9,9 +10,12 @@ services:
       dockerfile: apps/api/Dockerfile
       platforms:
         - linux/arm64
-    image: todocontrole-api:latest
+    image: todocontrole-api:${IMAGE_TAG:-latest}
     container_name: todocontrole-api
     restart: unless-stopped
+    mem_limit: 512m
+    cpus: '1.0'
+    pids_limit: 200
     env_file:
       - ../.env
     environment:
@@ -40,7 +44,7 @@ services:
           '-e',
           "fetch('http://127.0.0.1:8095/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
         ]
-      interval: 30s
+      interval: 10s
       timeout: 5s
       start_period: 15s
       retries: 3

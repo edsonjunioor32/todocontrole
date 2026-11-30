@@ -1,4 +1,9 @@
-import { ISODateSchema, LegacyStateSchema, PositiveCents } from '@todocontrole/core';
+import {
+  ISODateSchema,
+  LegacyStateSchema,
+  PositiveCents,
+  toSaoPauloDate,
+} from '@todocontrole/core';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AuthVars } from '../auth/sessions.ts';
@@ -66,6 +71,7 @@ const StatementBody = z
       .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'mês inválido (YYYY-MM)')
       .optional()
       .nullable(),
+    acceptTotalMismatch: z.boolean().optional(),
     dryRun: z.boolean().default(true),
   })
   .refine((b) => Boolean(b.accountId) !== Boolean(b.cardId), {
@@ -77,7 +83,7 @@ const StatementBody = z
 
 const LegacyBody = z.object({ state: LegacyStateSchema, dryRun: z.boolean().default(true) });
 
-export function importRoutes(db: DB): App {
+export function importRoutes(db: DB, now: () => Date = () => new Date()): App {
   const app: App = new Hono();
   app.post('/backup', async (c) => {
     const b = await parseBody(c, BackupBody);
@@ -85,7 +91,9 @@ export function importRoutes(db: DB): App {
   });
   app.post('/statement', async (c) => {
     const b = await parseBody(c, StatementBody);
-    return c.json({ data: importStatement(db, c.get('ownerId'), b) });
+    return c.json({
+      data: importStatement(db, c.get('ownerId'), { ...b, today: toSaoPauloDate(now()) }),
+    });
   });
   app.post('/legacy', async (c) => {
     const b = await parseBody(c, LegacyBody);

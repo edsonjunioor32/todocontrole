@@ -179,7 +179,7 @@
     {@const r = refs}
     <div role="tabpanel">
       {#if tab === 'accounts'}
-        <div class="grid two-column" style="margin-bottom:24px">
+        <div class="grid two-column" style:margin-bottom="24px">
           <section class="card section">
             <div class="section-heading">
               <div><h2>Instituições e Carteiras</h2><p>{r.accounts.length} contas monitoradas</p></div>
@@ -222,7 +222,7 @@
           </section>
         </div>
       {:else if tab === 'cards'}
-        <div class="grid two-column" style="margin-bottom:24px">
+        <div class="grid two-column" style:margin-bottom="24px">
           <section class="card section">
             <div class="section-heading"><div><h2>{card.id ? 'Editar cartão' : 'Novo cartão'}</h2><p>Faturas e datas de corte</p></div></div>
             <form class="form" onsubmit={saveCard}>
@@ -267,7 +267,7 @@
                   <div class="card-main"><Logo name={c.name} color={c.color} brand={c.brand} /><div><strong>{c.name}</strong><span>{c.brand || 'Cartão'} · Fecha dia {c.closingDay} · Vence dia {c.dueDay}</span></div></div>
                   <div class="row-value credit-card-limit"><strong>{formatBRL(c.limitCents)}</strong><span>limite total</span></div>
                 </div>
-                <div class="progress indigo credit-card-progress" aria-label="Limite utilizado"><span style="width:0%"></span></div>
+                <div class="progress indigo credit-card-progress" aria-label="Limite utilizado"><span style:width="0%"></span></div>
                 <div class="credit-card-meta">
                   <span>Conta de pagamento: {c.paymentAccountId ? nameOf(r.accounts, c.paymentAccountId) : 'não definida'}</span>
                   <div class="actions wrap"><button type="button" class="button ghost small" onclick={() => editCard(c)}>Editar</button><button type="button" class="button ghost small danger" onclick={() => remove(c.name, () => api.cards.remove(c.id))}>Excluir</button></div>
@@ -279,7 +279,7 @@
           </section>
         </div>
       {:else if tab === 'categories'}
-        <div class="grid two-column" style="margin-bottom:24px">
+        <div class="grid two-column" style:margin-bottom="24px">
           <section class="card section">
             <div class="section-heading"><div><h2>{cat.id ? 'Editar categoria' : 'Nova categoria'}</h2><p>Organize categorias e subcategorias</p></div></div>
             <form class="form" onsubmit={saveCategory}>
@@ -324,7 +324,7 @@
           </section>
         </div>
       {:else}
-        <div class="grid two-column" style="margin-bottom:24px">
+        <div class="grid two-column" style:margin-bottom="24px">
           <section class="card section">
             <div class="section-heading"><div><h2>{person.id ? 'Editar pessoa' : 'Nova pessoa'}</h2><p>Organize divisões e cobranças</p></div></div>
             <form class="form" onsubmit={savePerson}>

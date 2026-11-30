@@ -71,8 +71,9 @@ Migrações: edite `apps/api/src/db/schema.ts` e rode `npm run db:generate -w @t
 git clone <repo> /opt/todocontrole && cd /opt/todocontrole
 cp .env.example .env && chmod 600 .env   # preencha os valores reais
 
-# 2. API (porta só em 127.0.0.1:8095)
-docker compose -f deploy/docker-compose.yml up -d --build
+# 2. API (porta só em 127.0.0.1:8095; limites 512 MB / 1 CPU / 200 PIDs)
+chmod +x deploy/deploy.sh deploy/backup.sh
+./deploy/deploy.sh "$(git rev-parse --short HEAD)"
 curl -s http://127.0.0.1:8095/health
 
 # 3. nginx + TLS
@@ -80,6 +81,7 @@ sudo cp deploy/nginx-todocontrole.conf /etc/nginx/sites-available/todocontrole
 sudo ln -s /etc/nginx/sites-available/todocontrole /etc/nginx/sites-enabled/
 sudo certbot --nginx -d todocontrole.161.153.104.121.sslip.io
 sudo nginx -t && sudo systemctl reload nginx
+# o conf limita /api/auth/login a 5 req/min por IP (burst 5) e aceita uploads de até 10 MB
 
 # 4. webhook do Telegram
 curl -s "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
@@ -91,8 +93,29 @@ curl -s "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
 sudo apt-get install -y sqlite3
 sudo chmod +x deploy/backup.sh
 echo '15 3 * * * root /opt/todocontrole/deploy/backup.sh >> /var/log/todocontrole-backup.log 2>&1' | sudo tee /etc/cron.d/todocontrole-backup
+sudo install -m 644 deploy/logrotate-todocontrole /etc/logrotate.d/todocontrole
+sudo logrotate -d /etc/logrotate.d/todocontrole   # simulação
 ```
 
-Para atualizar: `git pull && docker compose -f deploy/docker-compose.yml up -d --build`. Para voltar uma versão: `git checkout <commit>` e rode o mesmo comando. As migrações só avançam, então restaure um backup se o esquema mudou.
+Cópia externa cifrada (rclone + crypt) e alerta de backup (healthchecks.io / Uptime Kuma): veja [deploy/offsite-backup.md](deploy/offsite-backup.md).
+
+### Atualizar e voltar versão
+
+```bash
+git pull
+./deploy/deploy.sh "$(git rev-parse --short HEAD)"
+```
+
+O `deploy.sh` roda o backup, faz o build com a tag `todocontrole-api:<sha>` (e `latest`), sobe o container e espera o healthcheck ficar `healthy` por até 60 s. Se falhar, volta sozinho para a tag registrada em `deploy/.last-good-tag` e sai com erro. No sucesso, grava a nova tag, mantém só as 3 imagens mais recentes e limpa o cache de build com mais de 7 dias.
+
+Rollback manual para uma imagem já construída:
+
+```bash
+docker image ls todocontrole-api
+IMAGE_TAG=<tag> docker compose -f deploy/docker-compose.yml up -d --no-build
+echo <tag> > deploy/.last-good-tag
+```
+
+As migrações só avançam: se o esquema mudou entre as versões, restaure também um backup de `/var/backups/todocontrole`.
 
 Pareamento do bot: no app, `POST /api/telegram/pairing-code` gera um código de 8 caracteres, válido por 10 minutos e com no máximo 5 tentativas. Envie `/start CÓDIGO` ao bot. Para revogar: `DELETE /api/telegram/connection`.

@@ -32,6 +32,7 @@ import type { Logger } from '../lib/logger.ts';
 import { RateLimiter } from '../lib/rate-limit.ts';
 import { audit, newId, nowIso, safeEqual, sha256 } from '../lib/util.ts';
 import { createTransaction, getSelfPerson, softDeleteTransactions } from '../services/finance.ts';
+import { accountBalances } from '../services/insights.ts';
 import { budgetsText, invoicesText, summaryText, todayText } from '../services/notifications.ts';
 import type { InlineButton, TelegramClient } from './client.ts';
 
@@ -689,29 +690,10 @@ export class TelegramBot {
         return send(lines.length ? lines.join('\n') : 'Ninguém está devendo.');
       }
       case 'saldo': {
-        const accs = this.db
-          .select()
-          .from(accounts)
-          .where(and(eq(accounts.ownerId, this.deps.ownerId), isNull(accounts.deletedAt)))
-          .all();
-        const lines = accs.map((a) => {
-          const txs = this.db
-            .select({ type: transactions.type, amount: transactions.amountCents })
-            .from(transactions)
-            .where(
-              and(
-                eq(transactions.accountId, a.id),
-                eq(transactions.status, 'paid'),
-                isNull(transactions.deletedAt),
-              ),
-            )
-            .all();
-          const bal = txs.reduce(
-            (s, t) => s + (t.type === 'income' ? t.amount : -t.amount),
-            a.openingBalanceCents,
-          );
-          return `${a.name}: ${formatBRL(bal)}`;
-        });
+        // Mesmo cálculo do resumo (summary) para não divergir.
+        const lines = accountBalances(this.db, owner, today.slice(0, 7)).map(
+          (a) => `${a.name}: ${formatBRL(a.balanceCents)}`,
+        );
         return send(lines.length ? lines.join('\n') : 'Nenhuma conta cadastrada.');
       }
       case 'desfazer': {

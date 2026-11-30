@@ -25,7 +25,7 @@ import { crudRoutes } from './routes/crud.ts';
 import { invoiceRoutes, receivableRoutes, transactionRoutes } from './routes/finance.ts';
 import { parseBody } from './routes/validate.ts';
 import { exportRoutes, importRoutes, transactionExtraRoutes } from './routes/data.ts';
-import { reportRoutes, summaryRoutes } from './routes/insights.ts';
+import { expenseRoutes, reportRoutes, summaryRoutes } from './routes/insights.ts';
 import { budgetRoutes, goalRoutes, recurrenceRoutes } from './routes/planning.ts';
 import { getSelfPerson } from './services/finance.ts';
 import type { TelegramClient } from './telegram/client.ts';
@@ -185,8 +185,9 @@ export function createApp(deps: AppDeps) {
   api.route('/recurrences', recurrenceRoutes(db, now));
   api.route('/reports', reportRoutes(db));
   api.route('/summary', summaryRoutes(db, now));
+  api.route('/expenses', expenseRoutes(db, now));
   api.route('/export', exportRoutes(db, now));
-  api.route('/import', importRoutes(db));
+  api.route('/import', importRoutes(db, now));
   api.route('/invoices', invoiceRoutes(db, now));
   api.route('/receivables', receivableRoutes(db));
 

@@ -5,6 +5,7 @@ import {
   invoiceForPurchase,
   invoiceForReference,
   parseStatement,
+  verifyOurocardTotal,
   statementDedupeKey,
   type LegacyState,
   type StatementFormat,
@@ -37,6 +38,7 @@ import {
   ensureInvoice,
   getSelfPerson,
   insertSplits,
+  invoiceSummary,
   splitsOf,
 } from './finance.ts';
 
@@ -239,6 +241,10 @@ export interface StatementImportInput {
   categoryId?: string | null | undefined;
   invertSign?: boolean | undefined;
   invoiceReferenceMonth?: string | null | undefined;
+  /** Permite gravar fatura cujo total impresso diverge do calculado. */
+  acceptTotalMismatch?: boolean | undefined;
+  /** Data de hoje (America/Sao_Paulo) para derivar o status da fatura. */
+  today?: string | undefined;
   dryRun: boolean;
 }
 
@@ -272,18 +278,24 @@ export function importStatement(db: DB, ownerId: string, input: StatementImportI
   if (!target)
     throw new HttpError(404, input.cardId ? 'cartão não encontrado' : 'conta não encontrada');
   const isCard = Boolean(input.cardId);
-  if (input.format === 'ourocard' && !isCard)
-    throw new HttpError(422, 'fatura Ourocard exige cartão como destino');
   const parsed = parseStatement(input.content, input.format);
+  // Regras dependem do formato efetivamente detectado, não só do informado.
+  const isOurocard = parsed.format === 'ourocard';
+  if (isOurocard && !isCard) throw new HttpError(422, 'fatura Ourocard exige cartão como destino');
   const referenceMonth = input.invoiceReferenceMonth ?? parsed.referenceMonth ?? null;
-  if (input.format === 'ourocard' && !referenceMonth)
+  if (isOurocard && !referenceMonth)
     throw new HttpError(422, 'não foi possível identificar o mês de referência da fatura');
   const rows = parsed.rows.map((r) => ({
     ...r,
     amountCents: input.invertSign ? -r.amountCents : r.amountCents,
   }));
 
-  const isOurocard = input.format === 'ourocard';
+  const totalCheck = isOurocard ? verifyOurocardTotal(parsed, rows) : null;
+  if (!input.dryRun && totalCheck?.matches === false && !input.acceptTotalMismatch)
+    throw new HttpError(
+      422,
+      'total da fatura diverge do calculado; revise ou confirme com acceptTotalMismatch',
+    );
   const baseStatementKey = (row: { date: string; amountCents: number; description: string }) =>
     statementDedupeKey(row);
   const statementKey = (
@@ -340,7 +352,8 @@ export function importStatement(db: DB, ownerId: string, input: StatementImportI
   for (const t of existing) {
     const row = {
       date: t.date,
-      amountCents: signedAmount(t),
+      // Na fatura Ourocard compras são positivas e créditos negativos.
+      amountCents: isOurocard ? -signedAmount(t) : signedAmount(t),
       description: t.description,
       installmentNumber: t.installmentNumber,
       installmentCount: t.installmentCount,
@@ -385,16 +398,15 @@ export function importStatement(db: DB, ownerId: string, input: StatementImportI
   const repairIds = new Set<string>();
   const preview = rows.map((r, i) => {
     const { key, baseKey, nth, ref } = refs[i] as (typeof refs)[number];
-    const type =
-      input.format === 'ourocard'
-        ? r.amountCents < 0
+    const type = isOurocard
+      ? r.amountCents < 0
+        ? 'refund'
+        : 'expense'
+      : r.amountCents < 0
+        ? 'expense'
+        : isCard
           ? 'refund'
-          : 'expense'
-        : r.amountCents < 0
-          ? 'expense'
-          : isCard
-            ? 'refund'
-            : 'income';
+          : 'income';
     const reason = knownRefs.has(ref)
       ? r.fitId
         ? 'fitid'
@@ -412,13 +424,7 @@ export function importStatement(db: DB, ownerId: string, input: StatementImportI
               invoiceReferenceById.get(candidate.invoiceId ?? '') !== referenceMonth &&
               (candidate.installmentNumber ?? null) === (r.installmentNumber ?? null) &&
               (candidate.installmentCount ?? null) === (r.installmentCount ?? null),
-          ) ??
-          (candidates.length === 1 &&
-          !repairIds.has(candidates[0]?.id ?? '') &&
-          candidates[0]?.source === 'import' &&
-          invoiceReferenceById.get(candidates[0]?.invoiceId ?? '') !== referenceMonth
-            ? candidates[0]
-            : null))
+          ) ?? null)
         : null;
     if (repairCandidate) repairIds.add(repairCandidate.id);
     return {
@@ -428,6 +434,7 @@ export function importStatement(db: DB, ownerId: string, input: StatementImportI
       duplicate: reason !== null,
       reason: repairCandidate ? 'invoice' : reason,
       repairId: repairCandidate?.id ?? null,
+      repairStatus: repairCandidate?.status ?? null,
       ref,
     };
   });
@@ -455,6 +462,11 @@ export function importStatement(db: DB, ownerId: string, input: StatementImportI
     ).id;
     return correctionInvoiceId;
   };
+  const correctionStatus = (invoiceId: string, current: string | null): 'paid' | 'pending' => {
+    const today = input.today ?? nowIso().slice(0, 10);
+    if (invoiceSummary(db, ownerId, invoiceId, today).status === 'paid') return 'paid';
+    return current === 'paid' ? 'paid' : 'pending';
+  };
   if (!input.dryRun) {
     for (const p of fresh) {
       if (p.repairId) {
@@ -468,7 +480,7 @@ export function importStatement(db: DB, ownerId: string, input: StatementImportI
           accountId: null,
           cardId: target.id,
           invoiceId,
-          status: 'pending' as const,
+          status: correctionStatus(invoiceId, p.repairStatus),
           installmentNumber: p.installmentNumber ?? null,
           installmentCount: p.installmentCount ?? null,
           source: 'import' as const,
@@ -511,9 +523,6 @@ export function importStatement(db: DB, ownerId: string, input: StatementImportI
       if (!res.idempotent) created += 1;
     }
   }
-  const calculatedTotalCents =
-    input.format === 'ourocard' ? rows.reduce((total, row) => total + row.amountCents, 0) : null;
-  const expectedTotalCents = parsed.expectedTotalCents ?? null;
   return {
     dryRun: input.dryRun,
     total: rows.length,
@@ -522,16 +531,18 @@ export function importStatement(db: DB, ownerId: string, input: StatementImportI
     created,
     corrected,
     errors: parsed.errors,
-    ...(input.format === 'ourocard'
+    format: parsed.format,
+    ...(totalCheck
       ? {
           referenceMonth,
           ignoredRows: parsed.ignoredRows ?? 0,
-          expectedTotalCents,
-          calculatedTotalCents,
-          totalMatches: expectedTotalCents !== null && calculatedTotalCents === expectedTotalCents,
+          expectedTotalCents: totalCheck.expectedTotalCents,
+          calculatedTotalCents: totalCheck.calculatedTotalCents,
+          totalVerifiable: totalCheck.verifiable,
+          totalMatches: totalCheck.matches,
         }
       : {}),
-    rows: preview.map(({ ref: _r, repairId: _repairId, ...p }) => p),
+    rows: preview.map(({ ref: _r, repairId: _repairId, repairStatus: _s, ...p }) => p),
   };
 }
 

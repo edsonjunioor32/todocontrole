@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { cardBrandMark, debounceLogoUrl, institutionMark } from '../lib/logos.ts';
+  import { cardBrandMark, institutionMark } from '../lib/logos.ts';
 
   /**
-   * Usa o logo remoto da Debounce quando o banco/bandeira é conhecido e mantém o monograma
-   * local como fallback para nomes personalizados ou quando o endpoint não responde.
+   * Monograma local (sem logos de terceiros): nenhuma requisição externa revela quais
+   * bancos o usuário tem.
    */
   interface Props {
     name: string;
@@ -16,11 +16,6 @@
 
   const mark = $derived(institutionMark(name, color));
   const flag = $derived(brand !== undefined ? cardBrandMark(brand, name) : null);
-  const markUrl = $derived(debounceLogoUrl(mark));
-  const flagUrl = $derived(debounceLogoUrl(flag));
-  let failedUrls = $state<string[]>([]);
-  const showMarkLogo = $derived(Boolean(markUrl && !failedUrls.includes(markUrl)));
-  const showFlagLogo = $derived(Boolean(flagUrl && !failedUrls.includes(flagUrl)));
   const label = $derived(
     [mark.key === 'generic' ? null : mark.label, flag?.label].filter(Boolean).join(' · '),
   );
@@ -40,18 +35,10 @@
   aria-hidden={label ? undefined : 'true'}
   title={label || undefined}
 >
-  {#if showMarkLogo && markUrl}
-    <img class="logo-image" src={markUrl} alt="" aria-hidden="true" referrerpolicy="no-referrer" onerror={() => (failedUrls = [...failedUrls, markUrl])} />
-  {:else}
-    {mark.monogram}
-  {/if}
+  {mark.monogram}
   {#if flag}
     <span class="logo-flag card-brand-corner" style:background={flag.bg} style:color={flag.fg} aria-hidden="true">
-      {#if showFlagLogo && flagUrl}
-        <img class="logo-flag-image" src={flagUrl} alt="" aria-hidden="true" referrerpolicy="no-referrer" onerror={() => (failedUrls = [...failedUrls, flagUrl])} />
-      {:else}
-        {flag.monogram}
-      {/if}
+      {flag.monogram}
     </span>
   {/if}
 </span>

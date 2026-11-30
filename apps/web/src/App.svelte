@@ -155,7 +155,7 @@
     <button
       type="button"
       class="mobile-more-backdrop sidebar-backdrop"
-      style="z-index: 25;"
+      style:z-index="25"
       aria-label="Fechar menu lateral"
       onclick={closeSidebar}
     ></button>

@@ -66,3 +66,9 @@ export function newClientId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
   return `c${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
 }
+
+/** Percentual de `part` sobre `base`, limitado a 0–100; base ≤ 0 ou inválida → 0. */
+export function pct(part: number, base: number): number {
+  if (!Number.isFinite(part) || !Number.isFinite(base) || base <= 0) return 0;
+  return Math.min(100, Math.max(0, (part / base) * 100));
+}

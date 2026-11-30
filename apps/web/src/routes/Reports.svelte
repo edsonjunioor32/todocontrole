@@ -100,7 +100,7 @@
     </div>
 
     {#if groups.length > 0}
-      <div class="grid two-column" style="margin-bottom:24px">
+      <div class="grid two-column" style:margin-bottom="24px">
         <section class="card section">
           <div class="section-heading"><div><h2>Ranking de Despesas por {GROUP_LABEL[groupBy]}</h2><p>Detalhamento do período selecionado</p></div><span class="summary-card-badge">▥</span></div>
           <BarChart title="Despesa líquida por {GROUP_LABEL[groupBy].toLowerCase()}" items={groups.map((g) => ({ key: g.key, label: label(g), value: g.netExpenseCents }))} />
@@ -112,8 +112,8 @@
           <div class="section-heading"><div><h2>Fluxo Consolidado</h2><p>Entradas, saídas e composição da despesa</p></div></div>
           <Donut title="Despesa líquida: titular × terceiros" slices={[{ label: 'Minha parte', value: t.selfExpenseCents, color: 'var(--accent)' }, { label: 'Terceiros', value: t.thirdPartyExpenseCents, color: 'var(--indigo)' }]} />
           <div class="budget-list">
-            <div class="budget-row"><div><strong>Receitas</strong><span class="positive">{formatBRL(t.incomeCents)}</span></div><div class="progress teal"><span style="width:100%"></span></div></div>
-            <div class="budget-row"><div><strong>Despesas líquidas</strong><span class="negative">{formatBRL(t.netExpenseCents)}</span></div><div class="progress red"><span style="width:{t.incomeCents ? Math.min(100, (t.netExpenseCents / t.incomeCents) * 100) : 0}%"></span></div></div>
+            <div class="budget-row"><div><strong>Receitas</strong><span class="positive">{formatBRL(t.incomeCents)}</span></div><div class="progress teal"><span style:width="100%"></span></div></div>
+            <div class="budget-row"><div><strong>Despesas líquidas</strong><span class="negative">{formatBRL(t.netExpenseCents)}</span></div><div class="progress red"><span style:width="{t.incomeCents ? Math.min(100, (t.netExpenseCents / t.incomeCents) * 100) : 0}%"></span></div></div>
           </div>
         </section>
       </div>

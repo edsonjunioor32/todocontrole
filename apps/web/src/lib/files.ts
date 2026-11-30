@@ -40,6 +40,8 @@ interface PdfLine {
 }
 
 const PDF_LINE_Y_TOLERANCE = 2.5;
+export const MAX_PDF_BYTES = 10 * 1024 * 1024;
+export const MAX_PDF_PAGES = 50;
 type PdfJsModule = typeof import('pdfjs-dist/legacy/build/pdf.mjs');
 let pdfJsPromise: Promise<PdfJsModule> | undefined;
 
@@ -67,7 +69,8 @@ async function loadPdfJs(): Promise<PdfJsModule> {
   return pdfJsPromise;
 }
 
-function pageLines(items: unknown[]): string[] {
+/** Agrupa itens de texto do pdf.js em linhas (mesmo y, ordenados por x), de cima para baixo. */
+export function groupPdfItemsIntoLines(items: unknown[]): string[] {
   const positionedItems = items
     .filter(isPdfTextItem)
     .filter((item) => item.str.trim())
@@ -105,25 +108,27 @@ function pageLines(items: unknown[]): string[] {
 
 /** Extrai texto preservando linhas para o parser de faturas Ourocard. */
 export async function readPdfText(file: Blob): Promise<string> {
+  if (file.size > MAX_PDF_BYTES) throw new Error('PDF muito grande (limite de 10 MB)');
   const pdfjsLib = await loadPdfJs();
   const data = new Uint8Array(await file.arrayBuffer());
-  const loadingTask = pdfjsLib.getDocument({ data });
-  let pdf: Awaited<typeof loadingTask.promise>;
+  // pdf.js 6 não tem mais `isEvalSupported` (o caminho com eval foi removido).
+  const loadingTask = pdfjsLib.getDocument({
+    data,
+    disableFontFace: true,
+    enableXfa: false,
+    stopAtErrors: true,
+  });
   try {
-    pdf = await loadingTask.promise;
-  } catch (error) {
-    await loadingTask.destroy();
-    throw error;
-  }
-  try {
+    const pdf = await loadingTask.promise;
     const pages: string[] = [];
-    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+    for (let pageNumber = 1; pageNumber <= Math.min(pdf.numPages, MAX_PDF_PAGES); pageNumber += 1) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
-      pages.push(pageLines(content.items).join('\n'));
+      pages.push(groupPdfItemsIntoLines(content.items).join('\n'));
     }
     return pages.join('\n\n');
   } finally {
-    await pdf.destroy();
+    // No 6.x o documento é liberado pela loading task (PDFDocumentProxy não tem destroy()).
+    await loadingTask.destroy();
   }
 }

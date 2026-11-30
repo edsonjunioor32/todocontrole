@@ -14,6 +14,7 @@
     formatDate,
     formatMonth,
     INVOICE_STATUS_LABEL,
+    pct,
   } from '../lib/format.ts';
   import { monthRange } from '../lib/periods.ts';
   import { loadRefs, type Refs } from '../lib/refs.ts';
@@ -217,7 +218,7 @@
           <div class="card-list">
             {#each s.openInvoices as inv (inv.invoiceId)}
               {@const limit = refs.cards.find((c) => c.id === inv.cardId)?.limitCents ?? 0}
-              {@const pct = limit ? Math.min(100, Math.max(0, (inv.totalCents / limit) * 100)) : 0}
+              {@const usage = pct(inv.totalCents, limit)}
               <button
                 type="button"
                 class="card-row card-row-stack clickable-analytical"
@@ -243,7 +244,7 @@
                     <span class="status status-{inv.status}">{INVOICE_STATUS_LABEL[inv.status]}</span>
                   </span>
                 </span>
-                <span class="progress {pct > 85 ? 'red' : 'indigo'}"><span style:width="{pct}%"></span></span>
+                <span class="progress {usage > 85 ? 'red' : 'indigo'}"><span style:width="{usage}%"></span></span>
                 <span class="budget-meta">
                   <span>Minha parte {formatBRL(inv.ownerCents)}</span>
                   <span>Terceiros {formatBRL(inv.thirdPartyCents)}</span>
@@ -306,7 +307,7 @@
           <div class="budget-row">
             <div class="budget-row-top"><strong>Minha parte</strong><span>{formatBRL(s.nextMonth.ownerCents)}</span></div>
             <div class="progress indigo">
-              <span style:width="{Math.min(100, (s.nextMonth.ownerCents / nextBase) * 100)}%"></span>
+              <span style:width="{pct(s.nextMonth.ownerCents, nextBase)}%"></span>
             </div>
           </div>
           <div class="budget-row">
@@ -314,7 +315,7 @@
               <strong>A receber</strong><span class="positive">{formatBRL(s.nextMonth.receivableCents)}</span>
             </div>
             <div class="progress teal">
-              <span style:width="{Math.min(100, (s.nextMonth.receivableCents / nextBase) * 100)}%"></span>
+              <span style:width="{pct(s.nextMonth.receivableCents, nextBase)}%"></span>
             </div>
           </div>
         </div>

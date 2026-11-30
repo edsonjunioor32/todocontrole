@@ -166,8 +166,12 @@
           Fatura de <strong>{preview.referenceMonth}</strong>
           {#if preview.expectedTotalCents !== null && preview.expectedTotalCents !== undefined}
             · total do documento <strong>{formatBRL(preview.expectedTotalCents)}</strong>
-            · itens reconhecidos <strong>{formatBRL(preview.calculatedTotalCents ?? 0)}</strong>
-            · {preview.totalMatches ? 'validação conferida' : 'há diferença para revisar'}
+            {#if preview.totalVerifiable === false}
+              · total não verificável (saldo anterior não encontrado no PDF)
+            {:else}
+              · calculado <strong>{formatBRL(preview.calculatedTotalCents ?? 0)}</strong>
+              · {preview.totalMatches ? 'validação conferida' : `diferença de ${formatBRL((preview.expectedTotalCents ?? 0) - (preview.calculatedTotalCents ?? 0))}`}
+            {/if}
           {/if}
           {#if preview.ignoredRows} · {preview.ignoredRows} linha(s) de saldo/pagamento não importada(s){/if}
         </p>

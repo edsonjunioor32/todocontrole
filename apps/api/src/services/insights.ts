@@ -4,7 +4,9 @@ import {
   groupKeysOf,
   NO_GROUP,
   projectMonth,
+  summarizeMonthlyExpenses,
   summarizeReport,
+  type MonthlyExpenseSummary,
   type ProjectionItem,
   type ReportGroupBy,
   type ReportRow,
@@ -329,4 +331,96 @@ export function dashboardSummary(db: Conn, ownerId: string, month: string, today
     duePerPerson,
     nextMonth: projectMonth({ month: next, selfId: self.id, items }),
   };
+}
+
+export interface MonthlyExpensesQuery {
+  month: string;
+  cardId?: string | undefined;
+  categoryId?: string | undefined;
+  source?: 'all' | 'cards' | 'accounts' | undefined;
+}
+
+/**
+ * Despesas do mês num único request: faturas pelo mês de referência
+ * (vencimento) e contas pela data do lançamento, com bruto e parte do titular.
+ */
+export function monthlyExpenses(
+  db: Conn,
+  ownerId: string,
+  q: MonthlyExpensesQuery,
+  today: string,
+): MonthlyExpenseSummary {
+  const monthInvoices = db
+    .select()
+    .from(invoices)
+    .where(
+      and(
+        eq(invoices.ownerId, ownerId),
+        eq(invoices.referenceMonth, q.month),
+        isNull(invoices.deletedAt),
+        ...(q.cardId ? [eq(invoices.cardId, q.cardId)] : []),
+      ),
+    )
+    .all();
+  const summaries = monthInvoices.map((inv) => invoiceSummary(db, ownerId, inv.id, today));
+  const cardTxs = summaries.flatMap((s) => s.items);
+  const accountTxs = q.cardId
+    ? []
+    : db
+        .select()
+        .from(transactions)
+        .where(
+          and(
+            eq(transactions.ownerId, ownerId),
+            isNull(transactions.deletedAt),
+            isNull(transactions.cardId),
+            inArray(transactions.type, ['expense', 'refund']),
+            like(transactions.date, `${q.month}-%`),
+          ),
+        )
+        .all();
+  const all = [...cardTxs, ...accountTxs].filter(
+    (t) => t.type === 'expense' || t.type === 'refund',
+  );
+  const self = getSelfPerson(db, ownerId);
+  const selfShare = new Map<string, number>();
+  const hasSplits = new Set<string>();
+  for (const s of splitsOf(
+    db,
+    all.map((t) => t.id),
+  )) {
+    hasSplits.add(s.transactionId);
+    if (s.personId === self.id)
+      selfShare.set(s.transactionId, (selfShare.get(s.transactionId) ?? 0) + s.amountCents);
+  }
+  return summarizeMonthlyExpenses({
+    month: q.month,
+    cardId: q.cardId,
+    categoryId: q.categoryId,
+    source: q.source,
+    invoices: summaries.map((s) => ({
+      id: s.invoice.id,
+      cardId: s.invoice.cardId,
+      referenceMonth: s.invoice.referenceMonth,
+      status: s.status,
+      payableCents: s.payableCents,
+      dueDate: s.invoice.dueDate,
+    })),
+    transactions: all.map((t) => ({
+      id: t.id,
+      description: t.description,
+      amountCents: t.amountCents,
+      date: t.date,
+      type: t.type,
+      status: t.status,
+      categoryId: t.categoryId,
+      accountId: t.accountId,
+      cardId: t.cardId,
+      invoiceId: t.invoiceId,
+      installmentNumber: t.installmentNumber,
+      installmentCount: t.installmentCount,
+      // splits de estorno são gravados com sinal; o core espera valor absoluto.
+      selfShareCents: hasSplits.has(t.id) ? Math.abs(selfShare.get(t.id) ?? 0) : null,
+    })),
+  });
 }

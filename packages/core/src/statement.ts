@@ -20,7 +20,13 @@ export interface StatementParseResult {
   referenceMonth?: string;
   expectedTotalCents?: Cents;
   ignoredRows?: number;
+  /** Ourocard: saldo da fatura anterior, quando impresso no PDF. */
+  previousBalanceCents?: Cents;
+  /** Ourocard: soma (com sinal) dos pagamentos ignorados. */
+  paymentsCents?: Cents;
 }
+
+export type ParsedStatement = StatementParseResult & { format: StatementFormat };
 
 export type StatementFormat = 'ofx' | 'csv' | 'ourocard';
 
@@ -29,11 +35,56 @@ export function detectStatementFormat(text: string): StatementFormat {
   return /<OFX>|OFXHEADER|<STMTTRN>/i.test(text) ? 'ofx' : 'csv';
 }
 
-export function parseStatement(text: string, format?: StatementFormat): StatementParseResult {
+export function parseStatement(text: string, format?: StatementFormat): ParsedStatement {
   const selected = format ?? detectStatementFormat(text);
-  if (selected === 'ofx') return parseOFX(text);
-  if (selected === 'ourocard') return parseOurocardStatement(text);
-  return parseCSVStatement(text);
+  const result =
+    selected === 'ofx'
+      ? parseOFX(text)
+      : selected === 'ourocard'
+        ? parseOurocardStatement(text)
+        : parseCSVStatement(text);
+  return { ...result, format: selected };
+}
+
+export interface OurocardTotalCheck {
+  expectedTotalCents: Cents | null;
+  calculatedTotalCents: Cents | null;
+  /** false quando faltam total ou saldo anterior no PDF. */
+  verifiable: boolean;
+  /** null quando não verificável. */
+  matches: boolean | null;
+}
+
+/**
+ * Confere "Total da Fatura" = saldo anterior + pagamentos (negativos) +
+ * lançamentos. Sem total ou saldo anterior extraídos, a conferência é
+ * marcada como não verificável em vez de divergente.
+ */
+export function verifyOurocardTotal(
+  parsed: Pick<
+    StatementParseResult,
+    'rows' | 'expectedTotalCents' | 'previousBalanceCents' | 'paymentsCents'
+  >,
+  rows: Pick<StatementRow, 'amountCents'>[] = parsed.rows,
+): OurocardTotalCheck {
+  const expected = parsed.expectedTotalCents ?? null;
+  if (expected === null || parsed.previousBalanceCents === undefined)
+    return {
+      expectedTotalCents: expected,
+      calculatedTotalCents: null,
+      verifiable: false,
+      matches: null,
+    };
+  const calculated =
+    parsed.previousBalanceCents +
+    (parsed.paymentsCents ?? 0) +
+    rows.reduce((total, row) => total + row.amountCents, 0);
+  return {
+    expectedTotalCents: expected,
+    calculatedTotalCents: calculated,
+    verifiable: true,
+    matches: calculated === expected,
+  };
 }
 
 const ENTITIES: Record<string, string> = {
@@ -172,19 +223,43 @@ export function parseCSVStatement(text: string): StatementParseResult {
 const BR_DATE_RE = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/;
 const PARCEL_RE = /\bPARC\s*(\d{1,3})\s*\/\s*(\d{1,3})\b/i;
 
-function dateFromOurocard(raw: string, closingDate: ISODate): ISODate | null {
+function monthIndex(year: number, month: number, day: number) {
+  return year * 12 + (month - 1) + day / 32;
+}
+
+/**
+ * A fatura lista compras sem ano. Para parcelas "n/m", a compra ocorreu
+ * cerca de (n-1) meses antes do fechamento; escolhe-se o ano que deixa a
+ * data mais próxima dessa estimativa sem ultrapassar o fechamento.
+ */
+export function dateFromOurocard(
+  raw: string,
+  closingDate: ISODate,
+  installmentNumber = 1,
+): ISODate | null {
   const m = BR_DATE_RE.exec(raw.trim());
   if (!m) return null;
-  const closing = parseISODate(closingDate);
-  let year = m[3] ? Number(m[3]) : closing.year;
-  let candidate = formatISODate(year, Number(m[2]), Number(m[1]));
-  // A fatura lista compras sem ano. Se a compra parecer posterior ao
-  // fechamento, ela pertence ao ciclo anterior.
-  if (!m[3] && candidate > closingDate) {
-    year -= 1;
-    candidate = formatISODate(year, Number(m[2]), Number(m[1]));
+  const day = Number(m[1]);
+  const month = Number(m[2]);
+  if (m[3]) {
+    const explicit = formatISODate(Number(m[3]), month, day);
+    return isISODate(explicit) ? explicit : null;
   }
-  return isISODate(candidate) ? candidate : null;
+  const closing = parseISODate(closingDate);
+  const target =
+    monthIndex(closing.year, closing.month, closing.day) - Math.max(0, installmentNumber - 1);
+  let best: ISODate | null = null;
+  let bestDistance = Infinity;
+  for (let year = Math.floor(target / 12) - 1; year <= closing.year; year += 1) {
+    const candidate = formatISODate(year, month, day);
+    if (!isISODate(candidate) || candidate > closingDate) continue;
+    const distance = Math.abs(monthIndex(year, month, day) - target);
+    if (distance < bestDistance) {
+      best = candidate;
+      bestDistance = distance;
+    }
+  }
+  return best;
 }
 
 function parseDocumentDate(raw: string): ISODate | null {
@@ -242,6 +317,9 @@ export function parseOurocardStatement(text: string): StatementParseResult {
   const referenceMonth = dueDate?.slice(0, 7);
   const totalMatch = /Total da Fatura\s+R\$\s*(-?[\d.]+,\d{2})/i.exec(source);
   const expectedTotalCents = totalMatch ? parseMoney(totalMatch[1] as string) : null;
+  const previousMatch = /Saldo (?:da )?fatura anterior\s+R\$\s*(-?[\d.]+,\d{2})/i.exec(source);
+  const previousBalanceCents = previousMatch ? parseMoney(previousMatch[1] as string) : null;
+  let paymentsCents = 0;
   const errors: string[] = [];
   const rows: StatementRow[] = [];
   let ignoredRows = 0;
@@ -262,13 +340,6 @@ export function parseOurocardStatement(text: string): StatementParseResult {
       line,
     );
     if (!rowMatch) continue;
-    const date = dateFromOurocard(rowMatch[1] as string, closingDate);
-    const amountCents = parseMoney(rowMatch[3] as string);
-    if (!date || amountCents === null) {
-      errors.push(`linha Ourocard inválida: ${line}`);
-      continue;
-    }
-
     const rawDescription = (rowMatch[2] as string)
       .replace(/\s+BR\s*$/i, '')
       .replace(/\s+BR\s+/i, ' ')
@@ -276,12 +347,23 @@ export function parseOurocardStatement(text: string): StatementParseResult {
     // O pagamento do saldo anterior é um movimento da fatura anterior, não
     // uma despesa nova do cartão. O crédito automático, por outro lado, reduz
     // a fatura atual e deve permanecer como refund.
-    if (/^(PGTO|PAGAMENTO|PAGTO)\b/i.test(rawDescription)) {
+    const amountCents = parseMoney(rowMatch[3] as string);
+    if (/^(PGTO|PAGAMENTO|PAGTO)\b/i.test(rawDescription) && amountCents !== null) {
       ignoredRows += 1;
+      paymentsCents += amountCents;
       continue;
     }
 
     const parcel = PARCEL_RE.exec(rawDescription);
+    const date = dateFromOurocard(
+      rowMatch[1] as string,
+      closingDate,
+      parcel ? Number(parcel[1]) : 1,
+    );
+    if (!date || amountCents === null) {
+      errors.push(`linha Ourocard inválida: ${line}`);
+      continue;
+    }
     const description = descriptionWithoutParcel(rawDescription) || rawDescription;
     rows.push({
       date,
@@ -299,7 +381,8 @@ export function parseOurocardStatement(text: string): StatementParseResult {
     errors,
     ...(referenceMonth ? { referenceMonth } : {}),
     ...(expectedTotalCents !== null ? { expectedTotalCents } : {}),
-    ...(ignoredRows ? { ignoredRows } : {}),
+    ...(ignoredRows ? { ignoredRows, paymentsCents } : {}),
+    ...(previousBalanceCents !== null ? { previousBalanceCents } : {}),
   };
 }
 

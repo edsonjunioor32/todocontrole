@@ -1,0 +1,10 @@
+# sudo install -m 644 deploy/logrotate-todocontrole /etc/logrotate.d/todocontrole
+/var/log/todocontrole-backup.log {
+    weekly
+    rotate 8
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0640 root adm
+}

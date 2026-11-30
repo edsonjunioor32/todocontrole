@@ -319,7 +319,10 @@ export interface StatementImportResult {
   ignoredRows?: number;
   expectedTotalCents?: number | null;
   calculatedTotalCents?: number | null;
-  totalMatches?: boolean;
+  /** false quando o PDF não traz total/saldo anterior para conferir. */
+  totalVerifiable?: boolean;
+  /** null quando não verificável. */
+  totalMatches?: boolean | null;
 }
 
 export interface LegacyImportResult {

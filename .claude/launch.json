@@ -4,14 +4,38 @@
     {
       "name": "legacy-v1",
       "runtimeExecutable": "npx",
-      "runtimeArgs": ["--yes", "serve", "dist", "-l", "4174"],
+      "runtimeArgs": [
+        "--yes",
+        "serve",
+        "dist",
+        "-l",
+        "4174"
+      ],
       "port": 4174
     },
     {
       "name": "web-demo",
       "runtimeExecutable": "cmd",
-      "runtimeArgs": ["/c", "set VITE_DEMO=1&& npm run dev -w apps/web"],
+      "runtimeArgs": [
+        "/c",
+        "set VITE_DEMO=1&& npm run dev -w apps/web"
+      ],
       "port": 5173
+    },
+    {
+      "name": "web-preview",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "preview",
+        "-w",
+        "apps/web",
+        "--",
+        "--port",
+        "4173",
+        "--strictPort"
+      ],
+      "port": 4173
     }
   ]
 }

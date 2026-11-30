@@ -1,5 +1,6 @@
 import { mount } from 'svelte';
 import App from './App.svelte';
+import './fonts.ts';
 import './app.css';
 import { applyTheme, theme } from './lib/theme.svelte.ts';
 

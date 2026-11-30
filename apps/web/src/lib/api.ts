@@ -1,3 +1,4 @@
+import type { MonthlyExpenseSummary } from '@todocontrole/core';
 import type {
   Account,
   BackupImportResult,
@@ -209,6 +210,12 @@ export function createApi(opts: ApiOptions) {
     },
 
     summary: (month?: string) => request<DashboardSummary>('GET', `/api/summary${q({ month })}`),
+    monthlyExpenses: (p: {
+      month: string;
+      cardId?: string;
+      categoryId?: string;
+      source?: 'all' | 'cards' | 'accounts';
+    }) => request<MonthlyExpenseSummary>('GET', `/api/expenses/monthly${q({ ...p })}`),
 
     reports: {
       summary: (p: ReportQuery) =>

@@ -13,34 +13,14 @@
     INVOICE_STATUS_LABEL,
   } from '../lib/format.ts';
   import { loadRefs, nameOf, type Refs } from '../lib/refs.ts';
-  import type { Account, Card, InvoiceDetail, Transaction } from '../lib/types.ts';
+  import type {
+    MonthlyExpenseGroup,
+    MonthlyExpenseItem,
+    MonthlyExpenseSummary,
+  } from '@todocontrole/core';
 
-  type ExpenseItem = {
-    id: string;
-    description: string;
-    amountCents: number;
-    date: string;
-    type: Transaction['type'];
-    status: Transaction['status'];
-    categoryId: string | null;
-    card: Card | null;
-    account: Account | null;
-    invoice: InvoiceDetail['invoice'] | null;
-    installmentNumber: number | null;
-    installmentCount: number | null;
-  };
-
-  type ExpenseGroup = {
-    key: string;
-    label: string;
-    source: 'card' | 'account';
-    card: Card | null;
-    account: Account | null;
-    invoice: InvoiceDetail['invoice'] | null;
-    invoiceStatus: InvoiceDetail['status'] | null;
-    payableCents: number;
-    items: ExpenseItem[];
-  };
+  type ExpenseGroup = MonthlyExpenseGroup;
+  type ExpenseItem = MonthlyExpenseItem;
 
   function nextMonth(key: string): string {
     const [year = 0, month = 1] = key.split('-').map(Number);
@@ -48,116 +28,31 @@
     return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}`;
   }
 
-  function signed(item: Pick<ExpenseItem, 'type' | 'amountCents'>): number {
-    return item.type === 'refund' ? -item.amountCents : item.amountCents;
-  }
-
-  function isExpense(item: Pick<ExpenseItem, 'type'> | Pick<Transaction, 'type'>): boolean {
-    return item.type === 'expense' || item.type === 'refund';
-  }
-
   let refs = $state<Refs | null>(null);
   let month = $state(nextMonth(currentMonth()));
   let cardFilter = $state('');
   let categoryFilter = $state('');
   let sourceFilter = $state<'all' | 'cards' | 'accounts'>('all');
-  let groups = $state<ExpenseGroup[]>([]);
+  let summary = $state<MonthlyExpenseSummary | null>(null);
   let loading = $state(true);
   let error = $state<string | null>(null);
 
+  // A agregação vive no core (summarizeMonthlyExpenses) e chega pronta da API.
   async function load() {
     loading = true;
     error = null;
     try {
-      refs = refs ?? (await loadRefs(api));
-      const availableCards = refs.cards.filter((c) => !cardFilter || c.id === cardFilter);
-
-      const [accountTransactions, cardInvoices] = await Promise.all([
-        api.transactions.list({ month }),
-        Promise.all(availableCards.map((card) => api.invoices.list(card.id))),
+      const [loadedRefs, result] = await Promise.all([
+        refs ?? loadRefs(api),
+        api.monthlyExpenses({
+          month,
+          ...(cardFilter ? { cardId: cardFilter } : {}),
+          ...(categoryFilter ? { categoryId: categoryFilter } : {}),
+          source: sourceFilter,
+        }),
       ]);
-
-      const accountItems: ExpenseItem[] = accountTransactions
-        .filter((t) => !t.cardId && isExpense(t))
-        .map((t) => ({
-          id: t.id,
-          description: t.description,
-          amountCents: t.amountCents,
-          date: t.date,
-          type: t.type,
-          status: t.status,
-          categoryId: t.categoryId,
-          card: null,
-          account: refs?.accounts.find((a) => a.id === t.accountId) ?? null,
-          invoice: null,
-          installmentNumber: t.installmentNumber,
-          installmentCount: t.installmentCount,
-        }));
-
-      const invoiceSummaries = cardInvoices.flat().filter((i) => i.invoice.referenceMonth === month);
-      const details = await Promise.all(invoiceSummaries.map((i) => api.invoices.get(i.invoice.id)));
-      const nextGroups: ExpenseGroup[] = [];
-
-      for (const detail of details) {
-        const card = refs.cards.find((c) => c.id === detail.invoice.cardId) ?? null;
-        const items = detail.items.filter((t) => t.type === 'expense' || t.type === 'refund').map((t) => ({
-          id: t.id,
-          description: t.description,
-          amountCents: t.amountCents,
-          date: t.date,
-          type: t.type,
-          status: t.status,
-          categoryId: t.categoryId,
-          card,
-          account: null,
-          invoice: detail.invoice,
-          installmentNumber: t.installmentNumber,
-          installmentCount: t.installmentCount,
-        }));
-        if (items.length > 0) {
-          nextGroups.push({
-            key: `card:${detail.invoice.id}`,
-            label: card?.name ?? 'Cartão',
-            source: 'card',
-            card,
-            account: null,
-            invoice: detail.invoice,
-            invoiceStatus: detail.status,
-            payableCents: detail.payableCents,
-            items,
-          });
-        }
-      }
-
-      const accountGroups = new Map<string, ExpenseItem[]>();
-      for (const item of accountItems) {
-        const key = item.account?.id ?? 'without-account';
-        const items = accountGroups.get(key) ?? [];
-        items.push(item);
-        accountGroups.set(key, items);
-      }
-      for (const [key, items] of accountGroups) {
-        const account = items[0]?.account ?? null;
-        const payableCents = items
-          .filter((item) => item.status === 'pending')
-          .reduce((total, item) => total + signed(item), 0);
-        nextGroups.push({
-          key: `account:${key}`,
-          label: account?.name ?? 'Conta não informada',
-          source: 'account',
-          card: null,
-          account,
-          invoice: null,
-          invoiceStatus: null,
-          payableCents,
-          items,
-        });
-      }
-
-      groups = nextGroups.sort((a, b) => {
-        if (a.source !== b.source) return a.source === 'card' ? -1 : 1;
-        return a.label.localeCompare(b.label, 'pt-BR');
-      });
+      refs = loadedRefs;
+      summary = result;
     } catch (err) {
       error = errorMessage(err);
     } finally {
@@ -168,39 +63,25 @@
   $effect(() => {
     void month;
     void cardFilter;
+    void categoryFilter;
+    void sourceFilter;
     untrack(() => void load());
   });
 
+  const cardsById = $derived(new Map((refs?.cards ?? []).map((c) => [c.id, c])));
+  const accountsById = $derived(new Map((refs?.accounts ?? []).map((a) => [a.id, a])));
   const visibleGroups = $derived(
-    groups
-      .map((group) => ({
-        ...group,
-        items: group.items.filter(
-          (item) => !categoryFilter || item.categoryId === categoryFilter,
-        ),
-      }))
-      .filter((group) => {
-        const sourceMatches =
-          sourceFilter === 'all' ||
-          (sourceFilter === 'cards' && group.source === 'card') ||
-          (sourceFilter === 'accounts' && group.source === 'account');
-        return sourceMatches && group.items.length > 0;
-      }),
+    [...(summary?.groups ?? [])].sort((a, b) => {
+      if (a.source !== b.source) return a.source === 'card' ? -1 : 1;
+      return groupLabel(a).localeCompare(groupLabel(b), 'pt-BR');
+    }),
   );
+  const itemCount = $derived(visibleGroups.reduce((n, g) => n + g.items.length, 0));
 
-  const visibleItems = $derived(visibleGroups.flatMap((group) => group.items));
-  const totalCents = $derived(visibleItems.reduce((total, item) => total + signed(item), 0));
-  const payableCents = $derived(
-    visibleGroups.reduce((total, group) => {
-      if (!categoryFilter) return total + group.payableCents;
-      return (
-        total +
-        group.items
-          .filter((item) => item.status === 'pending')
-          .reduce((subtotal, item) => subtotal + signed(item), 0)
-      );
-    }, 0),
-  );
+  function groupLabel(group: ExpenseGroup): string {
+    if (group.source === 'card') return cardsById.get(group.cardId ?? '')?.name ?? 'Cartão';
+    return accountsById.get(group.accountId ?? '')?.name ?? 'Conta não informada';
+  }
 
   function statusLabel(item: ExpenseItem): string {
     if (item.type === 'refund') return 'Estorno';
@@ -226,7 +107,8 @@
         <div class="eyebrow">Visão consolidada</div>
         <h2>O que está previsto para {formatMonth(month)}</h2>
         <p>
-          Faturas de cartão usam o mês de vencimento; contas usam a data do lançamento. Assim, mensalidade escolar,
+          Cartões entram pelo mês da fatura (vencimento); contas, pela data do lançamento. "Total das faturas/contas"
+          é o valor bruto; "Minha parte" considera só a sua parte nas despesas divididas. Assim, mensalidade escolar,
           plano de saúde e demais despesas aparecem junto com as parcelas dos cartões.
         </p>
       </div>
@@ -267,13 +149,18 @@
     {#if !loading && !error && visibleGroups.length > 0}
       <div class="grid monthly-expenses-summary">
         <article class="card metric-card">
-          <span class="label">Total no mês</span>
-          <strong class="value negative">{formatBRL(totalCents)}</strong>
-          <small>{visibleItems.length} despesas/estornos</small>
+          <span class="label">Total das faturas/contas</span>
+          <strong class="value negative">{formatBRL(summary?.totalCents ?? 0)}</strong>
+          <small>Valor bruto · {itemCount} despesas/estornos</small>
+        </article>
+        <article class="card metric-card">
+          <span class="label">Minha parte</span>
+          <strong class="value negative">{formatBRL(summary?.selfCents ?? 0)}</strong>
+          <small>Somente a sua parte nas divisões</small>
         </article>
         <article class="card metric-card">
           <span class="label">Falta pagar</span>
-          <strong class="value">{formatBRL(payableCents)}</strong>
+          <strong class="value">{formatBRL(summary?.payableCents ?? 0)}</strong>
           <small>Considera faturas e contas pendentes</small>
         </article>
         <article class="card metric-card">
@@ -289,10 +176,10 @@
             <div class="card-main">
               <span class="monthly-source-icon"><Icon name={group.source === 'card' ? 'credit-card' : 'accounts'} size={18} /></span>
               <div>
-                <h2>{group.label}</h2>
+                <h2>{groupLabel(group)}</h2>
                 <p>
-                  {#if group.source === 'card' && group.invoice}
-                    Fatura {formatMonth(group.invoice.referenceMonth)} · vence {formatDate(group.invoice.dueDate)} · {INVOICE_STATUS_LABEL[group.invoiceStatus ?? 'open']}
+                  {#if group.source === 'card'}
+                    Fatura {formatMonth(month)}{group.invoiceDueDate ? ` · vence ${formatDate(group.invoiceDueDate)}` : ''} · {INVOICE_STATUS_LABEL[(group.invoiceStatus ?? 'open') as keyof typeof INVOICE_STATUS_LABEL]}
                   {:else}
                     Despesas lançadas em conta em {formatMonth(month)}
                   {/if}
@@ -300,7 +187,8 @@
               </div>
             </div>
             <div class="monthly-group-total">
-              <strong>{formatBRL(group.items.reduce((total, item) => total + signed(item), 0))}</strong>
+              <strong>{formatBRL(group.totalCents)}</strong>
+              <span>Minha parte {formatBRL(group.selfCents)}</span>
               <span>{group.items.length} {group.items.length === 1 ? 'item' : 'itens'}</span>
             </div>
           </div>
@@ -325,7 +213,7 @@
                     <td>{formatDate(item.date)}</td>
                     <td>{item.installmentNumber && item.installmentCount ? `${item.installmentNumber}/${item.installmentCount}x` : '—'}</td>
                     <td><span class={item.status === 'pending' ? 'status' : 'tx-confirmed'}>{statusLabel(item)}</span></td>
-                    <td class="amount-cell {item.type === 'refund' ? 'positive' : 'negative'}">{formatBRL(signed(item))}</td>
+                    <td class="amount-cell {item.type === 'refund' ? 'positive' : 'negative'}">{formatBRL(item.signedCents)}</td>
                   </tr>
                 {/each}
               </tbody>

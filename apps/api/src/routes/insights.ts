@@ -4,7 +4,12 @@ import { z } from 'zod';
 import type { AuthVars } from '../auth/sessions.ts';
 import type { DB } from '../db/client.ts';
 import { HttpError } from '../lib/util.ts';
-import { dashboardSummary, reportDrilldown, reportSummary } from '../services/insights.ts';
+import {
+  dashboardSummary,
+  monthlyExpenses,
+  reportDrilldown,
+  reportSummary,
+} from '../services/insights.ts';
 import { monthParam } from './planning.ts';
 
 type App = Hono<{ Variables: AuthVars }>;
@@ -48,6 +53,26 @@ export function summaryRoutes(db: DB, now: () => Date): App {
     const today = toSaoPauloDate(now());
     const month = monthParam(c.req.query('month'), today.slice(0, 7));
     return c.json({ data: dashboardSummary(db, c.get('ownerId'), month, today) });
+  });
+  return app;
+}
+
+const MonthlyQuery = z.object({
+  cardId: z.string().min(1).max(64).optional(),
+  categoryId: z.string().min(1).max(64).optional(),
+  source: z.enum(['all', 'cards', 'accounts']).optional(),
+});
+
+export function expenseRoutes(db: DB, now: () => Date): App {
+  const app: App = new Hono();
+  app.get('/monthly', (c) => {
+    const today = toSaoPauloDate(now());
+    const month = monthParam(c.req.query('month'), today.slice(0, 7));
+    const parsed = MonthlyQuery.safeParse(c.req.query());
+    if (!parsed.success) throw new HttpError(422, 'parâmetros inválidos');
+    return c.json({
+      data: monthlyExpenses(db, c.get('ownerId'), { month, ...parsed.data }, today),
+    });
   });
   return app;
 }

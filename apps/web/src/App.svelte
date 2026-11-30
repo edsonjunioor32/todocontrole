@@ -5,6 +5,7 @@
   import { api, session } from './lib/session.svelte.ts';
   import Home from './routes/Home.svelte';
   import Invoices from './routes/Invoices.svelte';
+  import MonthlyExpenses from './routes/MonthlyExpenses.svelte';
   import Charts from './routes/Charts.svelte';
   import Login from './routes/Login.svelte';
   import People from './routes/People.svelte';
@@ -136,6 +137,7 @@
       {#key router.current}
         {#if router.current === 'home'}<Home />
         {:else if router.current === 'transactions'}<Transactions />
+        {:else if router.current === 'monthly'}<MonthlyExpenses />
         {:else if router.current === 'invoices'}<Invoices />
         {:else if router.current === 'charts'}<Charts />
         {:else if router.current === 'planning'}<Planning />

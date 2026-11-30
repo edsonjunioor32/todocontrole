@@ -286,11 +286,12 @@ export interface DashboardSummary {
 // ---------------- dados ----------------
 export interface StatementImportInput {
   content: string;
-  format?: 'ofx' | 'csv';
+  format?: 'ofx' | 'csv' | 'ourocard';
   accountId?: string | null;
   cardId?: string | null;
   categoryId?: string | null;
   invertSign?: boolean;
+  invoiceReferenceMonth?: string | null;
   dryRun: boolean;
 }
 
@@ -302,6 +303,8 @@ export interface StatementPreviewRow {
   duplicate: boolean;
   reason: 'fitid' | 'hash' | null;
   fitId?: string;
+  installmentNumber?: number;
+  installmentCount?: number;
 }
 
 export interface StatementImportResult {
@@ -312,6 +315,11 @@ export interface StatementImportResult {
   created: number;
   errors: string[];
   rows: StatementPreviewRow[];
+  referenceMonth?: string | null;
+  ignoredRows?: number;
+  expectedTotalCents?: number | null;
+  calculatedTotalCents?: number | null;
+  totalMatches?: boolean;
 }
 
 export interface LegacyImportResult {

@@ -13,6 +13,7 @@
     formatDate,
     formatMonth,
     INVOICE_STATUS_LABEL,
+    currentMonth,
     today,
     TYPE_LABEL,
   } from '../lib/format.ts';
@@ -38,6 +39,28 @@
   let payDate = $state(today());
   let billing = $state<{ personId: string; text: string } | null>(null);
 
+  function invoiceOrder(a: InvoiceSummary, b: InvoiceSummary): number {
+    return (
+      a.invoice.referenceMonth.localeCompare(b.invoice.referenceMonth) ||
+      a.invoice.dueDate.localeCompare(b.invoice.dueDate) ||
+      a.invoice.id.localeCompare(b.invoice.id)
+    );
+  }
+
+  function defaultInvoiceId(invoices: InvoiceSummary[], month: string): string {
+    const current = invoices.find((invoice) => invoice.invoice.referenceMonth === month);
+    if (current) return current.invoice.id;
+
+    const ordered = [...invoices].sort(invoiceOrder);
+    const nextOpen = ordered.find(
+      (invoice) => invoice.status !== 'paid' && invoice.invoice.referenceMonth >= month,
+    );
+    if (nextOpen) return nextOpen.invoice.id;
+
+    const mostRecentOpen = [...ordered].reverse().find((invoice) => invoice.status !== 'paid');
+    return mostRecentOpen?.invoice.id ?? ordered.at(-1)?.invoice.id ?? '';
+  }
+
   async function loadList() {
     loading = true;
     error = null;
@@ -49,8 +72,7 @@
       }
       list = cardId ? await api.invoices.list(cardId) : [];
       if (!list.some((i) => i.invoice.id === selectedId)) {
-        const firstOpen = list.find((i) => i.status !== 'paid') ?? list[0];
-        selectedId = firstOpen?.invoice.id ?? '';
+        selectedId = defaultInvoiceId(list, currentMonth());
       }
     } catch (err) {
       error = errorMessage(err);

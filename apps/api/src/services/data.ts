@@ -238,6 +238,7 @@ export interface StatementImportInput {
   cardId?: string | null | undefined;
   categoryId?: string | null | undefined;
   invertSign?: boolean | undefined;
+  invoiceReferenceMonth?: string | null | undefined;
   dryRun: boolean;
 }
 
@@ -271,11 +272,51 @@ export function importStatement(db: DB, ownerId: string, input: StatementImportI
   if (!target)
     throw new HttpError(404, input.cardId ? 'cartão não encontrado' : 'conta não encontrada');
   const isCard = Boolean(input.cardId);
+  if (input.format === 'ourocard' && !isCard)
+    throw new HttpError(422, 'fatura Ourocard exige cartão como destino');
   const parsed = parseStatement(input.content, input.format);
+  const referenceMonth = input.invoiceReferenceMonth ?? parsed.referenceMonth ?? null;
+  if (input.format === 'ourocard' && !referenceMonth)
+    throw new HttpError(422, 'não foi possível identificar o mês de referência da fatura');
   const rows = parsed.rows.map((r) => ({
     ...r,
     amountCents: input.invertSign ? -r.amountCents : r.amountCents,
   }));
+
+  const isOurocard = input.format === 'ourocard';
+  const baseStatementKey = (row: { date: string; amountCents: number; description: string }) =>
+    statementDedupeKey(row);
+  const statementKey = (
+    row: {
+      date: string;
+      amountCents: number;
+      description: string;
+      installmentNumber?: number | null;
+      installmentCount?: number | null;
+    },
+    invoiceMonth?: string | null,
+  ) => {
+    const base = baseStatementKey(row);
+    if (!isOurocard) return base;
+    return `${base}|invoice:${invoiceMonth ?? ''}|installment:${row.installmentNumber ?? ''}/${row.installmentCount ?? ''}`;
+  };
+
+  const invoiceReferenceById = new Map(
+    isCard
+      ? db
+          .select({ id: invoices.id, referenceMonth: invoices.referenceMonth })
+          .from(invoices)
+          .where(
+            and(
+              eq(invoices.ownerId, ownerId),
+              eq(invoices.cardId, target.id),
+              isNull(invoices.deletedAt),
+            ),
+          )
+          .all()
+          .map((invoice) => [invoice.id, invoice.referenceMonth] as const)
+      : [],
+  );
 
   const dates = rows.map((r) => r.date).sort();
   const existing =
@@ -295,21 +336,32 @@ export function importStatement(db: DB, ownerId: string, input: StatementImportI
           )
           .all();
   const existingKeys = new Map<string, number>();
+  const existingByBaseKey = new Map<string, (typeof existing)[number][]>();
   for (const t of existing) {
-    const k = statementDedupeKey({
+    const row = {
       date: t.date,
       amountCents: signedAmount(t),
       description: t.description,
-    });
+      installmentNumber: t.installmentNumber,
+      installmentCount: t.installmentCount,
+    };
+    const baseKey = baseStatementKey(row);
+    const k = statementKey(row, isOurocard ? invoiceReferenceById.get(t.invoiceId ?? '') : null);
     existingKeys.set(k, (existingKeys.get(k) ?? 0) + 1);
+    const candidates = existingByBaseKey.get(baseKey) ?? [];
+    candidates.push(t);
+    existingByBaseKey.set(baseKey, candidates);
   }
   const refs = rows.map((r, i) => {
-    const key = statementDedupeKey(r);
-    const nth = rows.slice(0, i + 1).filter((x) => statementDedupeKey(x) === key).length;
+    const key = statementKey(r, isOurocard ? referenceMonth : null);
+    const baseKey = baseStatementKey(r);
+    const nth = rows
+      .slice(0, i + 1)
+      .filter((x) => statementKey(x, isOurocard ? referenceMonth : null) === key).length;
     const ref = r.fitId
       ? `fit:${sha256(`${target.id}|${r.fitId}`).slice(0, 40)}`
       : `imp:${sha256(`${target.id}|${key}|${nth}`).slice(0, 40)}`;
-    return { key, nth, ref };
+    return { key, baseKey, nth, ref };
   });
   const knownRefs = new Set(
     refs.length === 0
@@ -330,9 +382,19 @@ export function importStatement(db: DB, ownerId: string, input: StatementImportI
           .map((r) => r.ref),
   );
 
+  const repairIds = new Set<string>();
   const preview = rows.map((r, i) => {
-    const { key, nth, ref } = refs[i] as (typeof refs)[number];
-    const type = r.amountCents < 0 ? 'expense' : isCard ? 'refund' : 'income';
+    const { key, baseKey, nth, ref } = refs[i] as (typeof refs)[number];
+    const type =
+      input.format === 'ourocard'
+        ? r.amountCents < 0
+          ? 'refund'
+          : 'expense'
+        : r.amountCents < 0
+          ? 'expense'
+          : isCard
+            ? 'refund'
+            : 'income';
     const reason = knownRefs.has(ref)
       ? r.fitId
         ? 'fitid'
@@ -340,19 +402,89 @@ export function importStatement(db: DB, ownerId: string, input: StatementImportI
       : nth <= (existingKeys.get(key) ?? 0)
         ? 'hash'
         : null;
+    const candidates = existingByBaseKey.get(baseKey) ?? [];
+    const repairCandidate =
+      isOurocard && reason === null
+        ? (candidates.find(
+            (candidate) =>
+              !repairIds.has(candidate.id) &&
+              candidate.source === 'import' &&
+              invoiceReferenceById.get(candidate.invoiceId ?? '') !== referenceMonth &&
+              (candidate.installmentNumber ?? null) === (r.installmentNumber ?? null) &&
+              (candidate.installmentCount ?? null) === (r.installmentCount ?? null),
+          ) ??
+          (candidates.length === 1 &&
+          !repairIds.has(candidates[0]?.id ?? '') &&
+          candidates[0]?.source === 'import' &&
+          invoiceReferenceById.get(candidates[0]?.invoiceId ?? '') !== referenceMonth
+            ? candidates[0]
+            : null))
+        : null;
+    if (repairCandidate) repairIds.add(repairCandidate.id);
     return {
       ...r,
       type,
       amountCents: Math.abs(r.amountCents),
       duplicate: reason !== null,
-      reason,
+      reason: repairCandidate ? 'invoice' : reason,
+      repairId: repairCandidate?.id ?? null,
       ref,
     };
   });
   const fresh = preview.filter((p) => !p.duplicate && p.amountCents > 0);
   let created = 0;
+  let corrected = 0;
+  let correctionInvoiceId: string | null = isOurocard
+    ? ([...invoiceReferenceById.entries()].find(([, month]) => month === referenceMonth)?.[0] ??
+      null)
+    : null;
+  const ensureCorrectionInvoice = () => {
+    if (correctionInvoiceId || !isOurocard || !isCard || !referenceMonth)
+      return correctionInvoiceId;
+    const card = db
+      .select({ id: cards.id, closingDay: cards.closingDay, dueDay: cards.dueDay })
+      .from(cards)
+      .where(and(eq(cards.id, target.id), eq(cards.ownerId, ownerId), isNull(cards.deletedAt)))
+      .get();
+    if (!card) throw new HttpError(404, 'cartão não encontrado');
+    correctionInvoiceId = ensureInvoice(
+      db,
+      ownerId,
+      card.id,
+      invoiceForReference(referenceMonth, card),
+    ).id;
+    return correctionInvoiceId;
+  };
   if (!input.dryRun) {
     for (const p of fresh) {
+      if (p.repairId) {
+        const invoiceId = ensureCorrectionInvoice();
+        if (!invoiceId) throw new HttpError(422, 'não foi possível resolver a fatura Ourocard');
+        const values = {
+          type: p.type as 'expense' | 'refund',
+          description: p.description.slice(0, 200),
+          amountCents: p.amountCents,
+          date: p.date,
+          accountId: null,
+          cardId: target.id,
+          invoiceId,
+          status: 'pending' as const,
+          installmentNumber: p.installmentNumber ?? null,
+          installmentCount: p.installmentCount ?? null,
+          source: 'import' as const,
+          sourceRef: p.ref,
+          note: 'Importado de fatura Ourocard',
+          ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
+          updatedAt: nowIso(),
+        };
+        db.update(transactions)
+          .set(values)
+          .where(and(eq(transactions.ownerId, ownerId), eq(transactions.id, p.repairId)))
+          .run();
+        audit(db, ownerId, 'web', 'transactions', p.repairId, 'update', undefined, values);
+        corrected += 1;
+        continue;
+      }
       const res = createTransaction(
         db,
         ownerId,
@@ -370,20 +502,36 @@ export function importStatement(db: DB, ownerId: string, input: StatementImportI
           splits: [],
           source: 'import',
           note: 'Importado de extrato',
+          ...(isCard && referenceMonth ? { invoiceReferenceMonth: referenceMonth } : {}),
+          ...(p.installmentNumber !== undefined ? { installmentNumber: p.installmentNumber } : {}),
+          ...(p.installmentCount !== undefined ? { installmentCount: p.installmentCount } : {}),
         },
         'web',
       );
       if (!res.idempotent) created += 1;
     }
   }
+  const calculatedTotalCents =
+    input.format === 'ourocard' ? rows.reduce((total, row) => total + row.amountCents, 0) : null;
+  const expectedTotalCents = parsed.expectedTotalCents ?? null;
   return {
     dryRun: input.dryRun,
     total: rows.length,
     toImport: fresh.length,
     duplicates: preview.filter((p) => p.duplicate).length,
     created,
+    corrected,
     errors: parsed.errors,
-    rows: preview.map(({ ref: _r, ...p }) => p),
+    ...(input.format === 'ourocard'
+      ? {
+          referenceMonth,
+          ignoredRows: parsed.ignoredRows ?? 0,
+          expectedTotalCents,
+          calculatedTotalCents,
+          totalMatches: expectedTotalCents !== null && calculatedTotalCents === expectedTotalCents,
+        }
+      : {}),
+    rows: preview.map(({ ref: _r, repairId: _repairId, ...p }) => p),
   };
 }
 

@@ -1,5 +1,5 @@
 import { normalizeAlias } from './aliases.ts';
-import { formatISODate, isISODate, type ISODate } from './dates.ts';
+import { formatISODate, isISODate, parseISODate, type ISODate } from './dates.ts';
 import { parseMoney, type Cents } from './money.ts';
 
 /** Linha de extrato: valor com sinal (negativo = saída/débito). */
@@ -8,23 +8,32 @@ export interface StatementRow {
   amountCents: Cents;
   description: string;
   fitId?: string;
+  /** Metadados preservados quando a origem informa uma parcela já faturada. */
+  installmentNumber?: number;
+  installmentCount?: number;
 }
 
 export interface StatementParseResult {
   rows: StatementRow[];
   errors: string[];
+  /** Metadados disponíveis em documentos de fatura, como Ourocard. */
+  referenceMonth?: string;
+  expectedTotalCents?: Cents;
+  ignoredRows?: number;
 }
 
-export type StatementFormat = 'ofx' | 'csv';
+export type StatementFormat = 'ofx' | 'csv' | 'ourocard';
 
 export function detectStatementFormat(text: string): StatementFormat {
+  if (/Ourocard|Lançamentos nesta fatura|Compras parceladas/i.test(text)) return 'ourocard';
   return /<OFX>|OFXHEADER|<STMTTRN>/i.test(text) ? 'ofx' : 'csv';
 }
 
 export function parseStatement(text: string, format?: StatementFormat): StatementParseResult {
-  return (format ?? detectStatementFormat(text)) === 'ofx'
-    ? parseOFX(text)
-    : parseCSVStatement(text);
+  const selected = format ?? detectStatementFormat(text);
+  if (selected === 'ofx') return parseOFX(text);
+  if (selected === 'ourocard') return parseOurocardStatement(text);
+  return parseCSVStatement(text);
 }
 
 const ENTITIES: Record<string, string> = {
@@ -158,6 +167,140 @@ export function parseCSVStatement(text: string): StatementParseResult {
     });
   });
   return { rows, errors };
+}
+
+const BR_DATE_RE = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/;
+const PARCEL_RE = /\bPARC\s*(\d{1,3})\s*\/\s*(\d{1,3})\b/i;
+
+function dateFromOurocard(raw: string, closingDate: ISODate): ISODate | null {
+  const m = BR_DATE_RE.exec(raw.trim());
+  if (!m) return null;
+  const closing = parseISODate(closingDate);
+  let year = m[3] ? Number(m[3]) : closing.year;
+  let candidate = formatISODate(year, Number(m[2]), Number(m[1]));
+  // A fatura lista compras sem ano. Se a compra parecer posterior ao
+  // fechamento, ela pertence ao ciclo anterior.
+  if (!m[3] && candidate > closingDate) {
+    year -= 1;
+    candidate = formatISODate(year, Number(m[2]), Number(m[1]));
+  }
+  return isISODate(candidate) ? candidate : null;
+}
+
+function parseDocumentDate(raw: string): ISODate | null {
+  const parts = raw.split('/').map(Number) as [number, number, number];
+  const iso = formatISODate(parts[2], parts[1], parts[0]);
+  return isISODate(iso) ? iso : null;
+}
+
+function findDocumentDateAfterLabel(lines: string[], label: string): ISODate | null {
+  const source = lines.join(' ');
+  const lowerSource = source.toLocaleLowerCase();
+  const lowerLabel = label.toLocaleLowerCase();
+  const fullDate = /\b(\d{1,2}\/\d{1,2}\/\d{4})\b/g;
+  let offset = 0;
+  while (true) {
+    const labelIndex = lowerSource.indexOf(lowerLabel, offset);
+    if (labelIndex < 0) return null;
+    const start = labelIndex + label.length;
+    const window = source.slice(start, start + 512);
+    fullDate.lastIndex = 0;
+    let dateMatch: RegExpExecArray | null;
+    while ((dateMatch = fullDate.exec(window))) {
+      const beforeDate = window.slice(0, dateMatch.index);
+      if (/fatura\s+fechada\s+em(?:\s+[^0-9]*)?$/i.test(beforeDate)) continue;
+      const date = parseDocumentDate(dateMatch[1] as string);
+      if (date) return date;
+    }
+    offset = start;
+  }
+}
+
+function descriptionWithoutParcel(description: string): string {
+  return description
+    .replace(PARCEL_RE, ' ')
+    .replace(/\s+\*\s*$/, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * Lê o texto extraído de uma fatura Ourocard Visa.
+ *
+ * A fatura não deve ser tratada como extrato bancário: saldo anterior e
+ * pagamentos são ignorados, enquanto compras, créditos e parcelas da fatura
+ * atual são preservados. O mês de referência é o mês do vencimento.
+ */
+export function parseOurocardStatement(text: string): StatementParseResult {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  const source = lines.join(' ');
+  const closingDate = findDocumentDateAfterLabel(lines, 'Fatura fechada em');
+  const dueDate = findDocumentDateAfterLabel(lines, 'Vencimento');
+  const referenceMonth = dueDate?.slice(0, 7);
+  const totalMatch = /Total da Fatura\s+R\$\s*(-?[\d.]+,\d{2})/i.exec(source);
+  const expectedTotalCents = totalMatch ? parseMoney(totalMatch[1] as string) : null;
+  const errors: string[] = [];
+  const rows: StatementRow[] = [];
+  let ignoredRows = 0;
+
+  if (!closingDate) errors.push('fatura Ourocard sem data de fechamento reconhecível');
+  if (!referenceMonth) errors.push('fatura Ourocard sem vencimento reconhecível');
+  if (!closingDate) return { rows, errors, ...(ignoredRows ? { ignoredRows } : {}) };
+
+  let inEntries = false;
+  for (const line of lines) {
+    if (/Lançamentos nesta fatura/i.test(line)) {
+      inEntries = true;
+      continue;
+    }
+    if (!inEntries || /Página \d+\/\d+/i.test(line)) continue;
+
+    const rowMatch = /^(\d{1,2}\/\d{1,2}(?:\/\d{4})?)\s+(.+?)\s+R\$\s*(-?[\d.]+,\d{2})$/i.exec(
+      line,
+    );
+    if (!rowMatch) continue;
+    const date = dateFromOurocard(rowMatch[1] as string, closingDate);
+    const amountCents = parseMoney(rowMatch[3] as string);
+    if (!date || amountCents === null) {
+      errors.push(`linha Ourocard inválida: ${line}`);
+      continue;
+    }
+
+    const rawDescription = (rowMatch[2] as string)
+      .replace(/\s+BR\s*$/i, '')
+      .replace(/\s+BR\s+/i, ' ')
+      .trim();
+    // O pagamento do saldo anterior é um movimento da fatura anterior, não
+    // uma despesa nova do cartão. O crédito automático, por outro lado, reduz
+    // a fatura atual e deve permanecer como refund.
+    if (/^(PGTO|PAGAMENTO|PAGTO)\b/i.test(rawDescription)) {
+      ignoredRows += 1;
+      continue;
+    }
+
+    const parcel = PARCEL_RE.exec(rawDescription);
+    const description = descriptionWithoutParcel(rawDescription) || rawDescription;
+    rows.push({
+      date,
+      amountCents,
+      description,
+      ...(parcel
+        ? { installmentNumber: Number(parcel[1]), installmentCount: Number(parcel[2]) }
+        : {}),
+    });
+  }
+
+  if (rows.length === 0) errors.push('nenhum lançamento Ourocard reconhecido');
+  return {
+    rows,
+    errors,
+    ...(referenceMonth ? { referenceMonth } : {}),
+    ...(expectedTotalCents !== null ? { expectedTotalCents } : {}),
+    ...(ignoredRows ? { ignoredRows } : {}),
+  };
 }
 
 export function normalizeDescription(text: string): string {

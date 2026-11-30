@@ -90,9 +90,27 @@ export const TransactionInput = z
     categoryId: Id.optional().nullable(),
     status: TransactionStatus.default('paid'),
     installments: z.number().int().min(1).max(120).default(1),
+    /** Usado ao importar uma parcela que já aparece em uma fatura existente. */
+    installmentNumber: z.number().int().min(1).max(120).optional(),
+    installmentCount: z.number().int().min(1).max(120).optional(),
+    invoiceReferenceMonth: z
+      .string()
+      .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'mês inválido (YYYY-MM)')
+      .optional(),
     splits: z.array(SplitShareSchema).max(20).default([]),
     note: z.string().max(1000).optional(),
     source: TransactionSource.default('app'),
+  })
+  .refine(
+    (t) =>
+      (t.installmentNumber === undefined && t.installmentCount === undefined) ||
+      (t.installmentNumber !== undefined &&
+        t.installmentCount !== undefined &&
+        t.installmentNumber <= t.installmentCount),
+    { message: 'número e total de parcelas inválidos' },
+  )
+  .refine((t) => !t.invoiceReferenceMonth || Boolean(t.cardId), {
+    message: 'mês de referência exige cartão',
   })
   .refine((t) => Boolean(t.accountId) !== Boolean(t.cardId) || t.type === 'transfer', {
     message: 'informe accountId ou cardId (apenas um)',

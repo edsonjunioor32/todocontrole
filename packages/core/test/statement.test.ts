@@ -4,6 +4,7 @@ import {
   normalizeDescription,
   parseCSVStatement,
   parseOFX,
+  parseOurocardStatement,
   parseStatement,
   statementDedupeKey,
 } from '../src/statement.ts';
@@ -112,5 +113,75 @@ describe('formato e deduplicação', () => {
     });
     expect(a).toBe(b);
     expect(a).toBe('2026-11-01|-100|ifood sp');
+  });
+});
+
+describe('parseOurocardStatement', () => {
+  it('lê o PDF real: vencimento em janela, 33 lançamentos e total da fatura', () => {
+    const text = `
+      Vencimento
+      Saldo fatura anterior R$ 4.509,56
+      dezembro 01/12/2026
+      Fatura fechada em 17/11/2026
+      Lançamentos nesta fatura
+      03/11 PGTO DEBITO CONTA 3165 BR R$ -4.509,56
+      16/11 DESC AUTOMATICO ANUD. TIT-PARC 04/12 BR R$ -24,00
+      01/11 EBN*CRUNCHYROLL CURITIBA BR R$ 19,90
+      07/11 Wellhub Edson Paiva De Sao Paulo BR R$ 64,20
+      08/11 CARAJAS HOME CENTER JOAO PESSOA BR R$ 47,80
+      08/11 LG DE CONSTRUCAO JOAO PESSOA BR R$ 31,40
+      15/11 MP*MELIMAIS OSASCO BR R$ 9,90
+      16/11 ANUIDADE DIFERENCIADA TIT-PARC 04/12 BR R$ 24,00
+      28/11 MERCADOLIVRE* PARC 12/12 SERRA BR R$ 212,41
+      03/01 MAGRASS JOAO PARC 11/12 JOAO PESSOA BR R$ 214,16
+      15/03 SHOPEE *ADias Parc 09/10 Campo Grande BR R$ 196,14
+      21/03 LOJAO DA ECON PARC 08/10 JOAO PESSOA BR R$ 683,00
+      31/03 SHOPEE *AMGGR PARC 07/12 Jaboatao dos BR R$ 74,37
+      20/04 SHOPEE *gokuv PARC 07/12 Sao Paulo BR R$ 54,70
+      26/04 CARAJAS CONST PARC 07/07 JOAO PESSOA BR R$ 30,90
+      29/04 FERREIR*Ferre PARC 06/10 RECIFE BR R$ 59,99
+      06/05 SHOPEE *Belmi PARC 07/12 Serra BR R$ 143,77
+      06/05 MERCADOLIVRE* PARC 07/10 SAO PAULO BR R$ 43,78
+      09/05 FERREIR*Ferre PARC 07/10 RECIFE BR R$ 11,79
+      09/05 FERREIR*Ferre PARC 07/10 RECIFE BR R$ 21,14
+      13/05 MP*ALIEXPRESS PARC 07/11 OSASCO BR R$ 12,40
+      22/05 JoseFrancoDa PARC 06/06 JOAO PESSOA BR R$ 58,33
+      12/06 CHILLI BEANS PARC 06/06 JOAO PESSOA BR R$ 69,16
+      06/07 JIM.COM JOAO PARC 05/09 JOAO PESSOA BR R$ 557,91
+      28/07 ZP * PARC 04/06 Joao Pessoa BR R$ 52,33
+      04/08 JIM.COM JOAO PARC 04/10 JOAO PESSOA BR R$ 179,90
+      06/08 EDSONPAIVAD PARC 04/06 Sao Paulo BR R$ 50,76
+      11/08 JoseFrancoDa PARC 04/07 JOAO PESSOA BR R$ 100,00
+      30/08 Outgo PARC 03/03 Natal BR R$ 53,93
+      01/09 ZP * PARC 03/06 Joao Pessoa BR R$ 52,33
+      24/09 PAGUEMENOS009 PARC 02/04 JOAO PESSOA BR R$ 49,29
+      28/09 ZP * PARC 02/06 Joao Pessoa BR R$ 52,33
+      28/09 NELFARMA COME PARC 02/05 JOAO PESSOA BR R$ 22,66
+      05/10 JIM.COM JOAO PARC 02/10 JOAO PESSOA BR R$ 449,74
+      Total da Fatura R$ 3.680,42
+      Página 3/4
+    `;
+    const r = parseOurocardStatement(text);
+    expect(r.referenceMonth).toBe('2026-12');
+    expect(r.ignoredRows).toBe(1);
+    expect(r.rows).toHaveLength(33);
+    expect(r.rows.some((row) => /PGTO/i.test(row.description))).toBe(false);
+    expect(r.rows.find((row) => row.description.includes('MERCADOLIVRE'))).toMatchObject({
+      installmentNumber: 12,
+      installmentCount: 12,
+    });
+    expect(
+      r.rows.find(
+        (row) =>
+          row.description.includes('JIM.COM JOAO') &&
+          row.installmentNumber === 2 &&
+          row.installmentCount === 10,
+      ),
+    ).toMatchObject({
+      installmentNumber: 2,
+      installmentCount: 10,
+    });
+    expect(r.expectedTotalCents).toBe(368042);
+    expect(r.rows.reduce((total, row) => total + row.amountCents, 0)).toBe(368042);
   });
 });

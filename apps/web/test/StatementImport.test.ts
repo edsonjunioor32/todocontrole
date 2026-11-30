@@ -46,7 +46,7 @@ describe('Importação de extrato', () => {
     render(StatementImport, { api, refs });
 
     await user.upload(
-      screen.getByLabelText('Arquivo do extrato'),
+      screen.getByLabelText(/Arquivo do extrato/),
       new File([OFX], 'extrato.ofx', { type: 'application/x-ofx' }),
     );
     await user.selectOptions(screen.getByLabelText('Destino'), 'card:card1');
@@ -75,7 +75,7 @@ describe('Importação de extrato', () => {
     const statement = vi.fn();
     render(StatementImport, { api: { imports: { statement } } as unknown as Api, refs });
     await user.click(screen.getByRole('button', { name: 'Pré-visualizar' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('Escolha um arquivo');
+    expect(screen.getByRole('alert')).toHaveTextContent(/Escolha um arquivo/);
     expect(statement).not.toHaveBeenCalled();
   });
 });

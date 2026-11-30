@@ -56,15 +56,23 @@ const BackupBody = z
 const StatementBody = z
   .object({
     content: z.string().min(1).max(MAX_TEXT),
-    format: z.enum(['ofx', 'csv']).optional(),
+    format: z.enum(['ofx', 'csv', 'ourocard']).optional(),
     accountId: z.string().min(1).optional().nullable(),
     cardId: z.string().min(1).optional().nullable(),
     categoryId: z.string().min(1).optional().nullable(),
     invertSign: z.boolean().optional(),
+    invoiceReferenceMonth: z
+      .string()
+      .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'mês inválido (YYYY-MM)')
+      .optional()
+      .nullable(),
     dryRun: z.boolean().default(true),
   })
   .refine((b) => Boolean(b.accountId) !== Boolean(b.cardId), {
     message: 'informe accountId ou cardId (apenas um)',
+  })
+  .refine((b) => b.format !== 'ourocard' || Boolean(b.cardId), {
+    message: 'fatura Ourocard exige cartão como destino',
   });
 
 const LegacyBody = z.object({ state: LegacyStateSchema, dryRun: z.boolean().default(true) });

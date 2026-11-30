@@ -12,7 +12,8 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@todocontrole/core": "2.0.0"
+    "@todocontrole/core": "2.0.0",
+    "pdfjs-dist": "^5.7.284"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^6.2.4",

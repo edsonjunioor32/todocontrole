@@ -1,6 +1,7 @@
 import {
   computeSplits,
   invoiceBalance,
+  invoiceForReference,
   invoiceStatus,
   planInstallments,
   receivableStatus,
@@ -120,6 +121,8 @@ export function createTransaction(
     assertPeople(tx, ownerId, input.splits);
     const card = input.cardId ? getCard(tx, ownerId, input.cardId) : null;
     if (input.installments > 1 && !card) throw new HttpError(422, 'parcelamento exige cartão');
+    if (input.invoiceReferenceMonth && !card)
+      throw new HttpError(422, 'mês de referência exige cartão');
 
     const plan = planInstallments({
       totalCents: input.amountCents,
@@ -144,11 +147,33 @@ export function createTransaction(
     }
 
     const sign = input.type === 'refund' ? -1 : 1;
+    const forcedInvoice =
+      card && input.invoiceReferenceMonth
+        ? ensureInvoice(
+            tx,
+            ownerId,
+            card.id,
+            invoiceForReference(input.invoiceReferenceMonth, card),
+          )
+        : null;
     const ids: string[] = [];
     for (const item of plan) {
       const id = newId();
       const invoice =
-        card && item.invoice ? ensureInvoice(tx, ownerId, card.id, item.invoice) : null;
+        (card && forcedInvoice
+          ? item.number === 1
+            ? forcedInvoice
+            : ensureInvoice(
+                tx,
+                ownerId,
+                card.id,
+                shiftInvoice(forcedInvoice, item.number - 1, {
+                  closingDay: card.closingDay,
+                  dueDay: card.dueDay,
+                }),
+              )
+          : null) ??
+        (card && item.invoice ? ensureInvoice(tx, ownerId, card.id, item.invoice) : null);
       const splits = computeSplits(sign * item.amountCents, self.id, input.splits);
       tx.insert(transactions)
         .values({
@@ -167,8 +192,8 @@ export function createTransaction(
           categoryId: input.categoryId ?? null,
           status: card ? 'pending' : input.status,
           installmentGroupId: groupId,
-          installmentNumber: plan.length > 1 ? item.number : null,
-          installmentCount: plan.length > 1 ? item.count : null,
+          installmentNumber: input.installmentNumber ?? (plan.length > 1 ? item.number : null),
+          installmentCount: input.installmentCount ?? (plan.length > 1 ? item.count : null),
           source: input.source,
           sourceRef: input.clientId ?? null,
           note: input.note ?? null,

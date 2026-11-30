@@ -165,6 +165,62 @@ describe('importação de extratos', () => {
       (await ctx.call('POST', '/import/statement', { content: csv, accountId: 'nao' })).status,
     ).toBe(404);
   });
+
+  it('fatura Ourocard fixa a referência, preserva parcelas e confere o total', async () => {
+    const ctx = await setup();
+    const s = await seed(ctx);
+    const invoiceText = `
+      Vencimento
+      Saldo fatura anterior R$ 4.509,56
+      dezembro 01/12/2026
+      Fatura fechada em 17/11/2026
+      Lançamentos nesta fatura
+      03/11 PGTO DEBITO CONTA 3165 BR R$ -4.509,56
+      16/11 DESC AUTOMATICO ANUD. TIT-PARC 04/12 BR R$ -24,00
+      28/11 MERCADOLIVRE* PARC 12/12 SERRA BR R$ 212,41
+      Total da Fatura R$ 188,41
+      Página 3/4
+    `;
+    const dry = await ctx.call<{
+      data: {
+        referenceMonth: string;
+        expectedTotalCents: number;
+        calculatedTotalCents: number;
+        totalMatches: boolean;
+        ignoredRows: number;
+        rows: { installmentNumber?: number; installmentCount?: number }[];
+      };
+    }>('POST', '/import/statement', {
+      content: invoiceText,
+      format: 'ourocard',
+      cardId: s.nubank.id,
+    });
+    expect(dry.status).toBe(200);
+    expect(dry.body.data).toMatchObject({
+      referenceMonth: '2026-12',
+      expectedTotalCents: 18841,
+      calculatedTotalCents: 18841,
+      totalMatches: true,
+      ignoredRows: 1,
+    });
+    expect(dry.body.data.rows.find((r) => r.installmentNumber === 12)).toMatchObject({
+      installmentCount: 12,
+    });
+
+    const real = await ctx.call<{ data: { created: number } }>('POST', '/import/statement', {
+      content: invoiceText,
+      format: 'ourocard',
+      cardId: s.nubank.id,
+      dryRun: false,
+    });
+    expect(real.body.data.created).toBe(2);
+    const invoices = await ctx.call<{
+      data: { invoice: { referenceMonth: string }; totalCents: number }[];
+    }>('GET', `/invoices?cardId=${s.nubank.id}`);
+    expect(invoices.body.data.find((i) => i.invoice.referenceMonth === '2026-12')).toMatchObject({
+      totalCents: 18841,
+    });
+  });
 });
 
 describe('importador do app antigo', () => {

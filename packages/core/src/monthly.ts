@@ -16,6 +16,7 @@ export interface MonthlyExpenseTransaction {
   installmentCount: number | null;
   /** Parte do titular (split is_self), sem sinal. null = sem divisão (100% titular). */
   selfShareCents: Cents | null;
+  shares?: { personId: string; amountCents: Cents }[];
 }
 
 export interface MonthlyExpenseInvoice {

@@ -2,6 +2,9 @@
   import Topbar from '../components/Topbar.svelte';
   import Status from '../components/Status.svelte';
   import Icon from '../components/Icon.svelte';
+  import Modal from '../components/Modal.svelte';
+  import TransactionForm from './TransactionForm.svelte';
+  import type { Transaction } from '../lib/types.ts';
   import { untrack } from 'svelte';
   import { api } from '../lib/session.svelte.ts';
   import {
@@ -36,9 +39,14 @@
   let summary = $state<MonthlyExpenseSummary | null>(null);
   let loading = $state(true);
   let error = $state<string | null>(null);
+  let editing = $state<Transaction | null>(null);
+  let opening = $state<string | null>(null);
+  let editError = $state<string | null>(null);
+  let loadId = 0;
 
   // A agregação vive no core (summarizeMonthlyExpenses) e chega pronta da API.
   async function load() {
+    const id = ++loadId;
     loading = true;
     error = null;
     try {
@@ -51,12 +59,13 @@
           source: sourceFilter,
         }),
       ]);
+      if (id !== loadId) return;
       refs = loadedRefs;
       summary = result;
     } catch (err) {
-      error = errorMessage(err);
+      if (id === loadId) error = errorMessage(err);
     } finally {
-      loading = false;
+      if (id === loadId) loading = false;
     }
   }
 
@@ -77,6 +86,42 @@
     }),
   );
   const itemCount = $derived(visibleGroups.reduce((n, g) => n + g.items.length, 0));
+  const peopleTotals = $derived.by(() => {
+    const totals = new Map<string, number>();
+    for (const group of visibleGroups)
+      for (const item of group.items)
+        for (const share of itemShares(item))
+          totals.set(share.personId, (totals.get(share.personId) ?? 0) + share.amountCents);
+    return [...totals].sort((a, b) => b[1] - a[1]);
+  });
+
+  function itemShares(item: ExpenseItem) {
+    if (item.shares?.length) return item.shares.filter((share) => share.amountCents !== 0);
+    if (!refs) return [];
+    const other = item.signedCents - item.selfCents;
+    return [
+      { personId: refs.self.id, amountCents: item.selfCents },
+      ...(other ? [{ personId: '', amountCents: other }] : []),
+    ].filter((share) => share.amountCents !== 0);
+  }
+
+  function personLabel(id: string) {
+    if (id === refs?.self.id) return 'Você';
+    return refs?.people.find((person) => person.id === id)?.name ?? 'Responsável não identificado';
+  }
+
+  async function openEdit(id: string) {
+    if (opening) return;
+    opening = id;
+    editError = null;
+    try {
+      editing = await api.transactions.get(id);
+    } catch (err) {
+      editError = errorMessage(err);
+    } finally {
+      opening = null;
+    }
+  }
 
   function groupLabel(group: ExpenseGroup): string {
     if (group.source === 'card') return cardsById.get(group.cardId ?? '')?.name ?? 'Cartão';
@@ -104,13 +149,8 @@
   <div class="content">
     <section class="card section monthly-expenses-intro">
       <div>
-        <div class="eyebrow">Visão consolidada</div>
-        <h2>O que está previsto para {formatMonth(month)}</h2>
-        <p>
-          Cartões entram pelo mês da fatura (vencimento); contas, pela data do lançamento. "Total das faturas/contas"
-          é o valor bruto; "Minha parte" considera só a sua parte nas despesas divididas. Assim, mensalidade escolar,
-          plano de saúde e demais despesas aparecem junto com as parcelas dos cartões.
-        </p>
+        <h2>{formatMonth(month)}</h2>
+        <p>Cartões pelo vencimento da fatura. Contas pela data do lançamento.</p>
       </div>
       <div class="monthly-expenses-filters">
         <label class="field filter-field">
@@ -147,6 +187,7 @@
     />
 
     {#if !loading && !error && visibleGroups.length > 0}
+      {#if editError}<p class="error-text" role="alert">{editError}</p>{/if}
       <div class="grid monthly-expenses-summary">
         <article class="card metric-card">
           <span class="label">Total das faturas/contas</span>
@@ -163,12 +204,16 @@
           <strong class="value">{formatBRL(summary?.payableCents ?? 0)}</strong>
           <small>Considera faturas e contas pendentes</small>
         </article>
-        <article class="card metric-card">
-          <span class="label">Origens</span>
-          <strong class="value">{visibleGroups.length}</strong>
-          <small>Cartões e contas com movimento</small>
-        </article>
       </div>
+
+      <section class="card section monthly-expenses-group">
+        <div class="section-heading"><div><h2>Por responsável</h2><p>Total líquido de cada pessoa com os filtros selecionados</p></div></div>
+        <ul class="responsible-grid">
+          {#each peopleTotals as [personId, cents] (personId)}
+            <li><span>{personLabel(personId)}</span><strong>{formatBRL(cents)}</strong></li>
+          {/each}
+        </ul>
+      </section>
 
       {#each visibleGroups as group (group.key)}
         <section class="card section monthly-expenses-group">
@@ -198,22 +243,26 @@
               <thead>
                 <tr>
                   <th>Descrição</th>
-                  <th>Categoria</th>
-                  <th>Data</th>
-                  <th>Parcela</th>
-                  <th>Status</th>
+                  <th>Responsáveis</th>
                   <th>Valor</th>
+                  <th><span class="sr-only">Ações</span></th>
                 </tr>
               </thead>
               <tbody>
                 {#each group.items as item (item.id)}
                   <tr>
-                    <td><strong>{item.description}</strong></td>
-                    <td>{item.categoryId ? nameOf(refs?.categories ?? [], item.categoryId) : 'Sem categoria'}</td>
-                    <td>{formatDate(item.date)}</td>
-                    <td>{item.installmentNumber && item.installmentCount ? `${item.installmentNumber}/${item.installmentCount}x` : '—'}</td>
-                    <td><span class={item.status === 'pending' ? 'status' : 'tx-confirmed'}>{statusLabel(item)}</span></td>
+                    <td><strong>{item.description}</strong><small>
+                      {formatDate(item.date)} · {statusLabel(item)}
+                      {#if item.installmentNumber && item.installmentCount} · {item.installmentNumber}/{item.installmentCount}{/if}
+                      {#if item.categoryId} · {nameOf(refs?.categories ?? [], item.categoryId)}{/if}
+                    </small></td>
+                    <td class="responsible-cell">
+                      {#each itemShares(item) as share}
+                        <span>{personLabel(share.personId)} <b>{formatBRL(share.amountCents)}</b></span>
+                      {/each}
+                    </td>
                     <td class="amount-cell {item.type === 'refund' ? 'positive' : 'negative'}">{formatBRL(item.signedCents)}</td>
+                    <td><button type="button" class="icon-button" title="Editar lançamento" aria-label={`Editar ${item.description}`} disabled={opening !== null} onclick={() => openEdit(item.id)}><Icon name="edit" size={16} /></button></td>
                   </tr>
                 {/each}
               </tbody>
@@ -224,6 +273,12 @@
     {/if}
   </div>
 </section>
+
+{#if editing && refs}
+  <Modal title="Editar lançamento" onclose={() => (editing = null)}>
+    <TransactionForm {api} {refs} {editing} oncancel={() => (editing = null)} onsaved={() => { editing = null; void load(); }} />
+  </Modal>
+{/if}
 
 <style>
   .month-toolbar-field input {
@@ -236,7 +291,6 @@
     justify-content: space-between;
     gap: 24px;
     margin-bottom: 18px;
-    background: linear-gradient(135deg, var(--panel), var(--panel-2));
   }
 
   .monthly-expenses-intro h2 {
@@ -309,9 +363,29 @@
     font-size: 12px;
   }
 
-  .monthly-expenses-table {
-    min-width: 760px;
+  .responsible-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+    gap: 8px;
+    padding: 0;
+    margin: 0;
+    list-style: none;
   }
+
+  .responsible-grid li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--panel-2);
+  }
+
+  .responsible-cell span { display: block; }
+  .monthly-expenses-table td small { display: block; color: var(--text-muted); }
+  .monthly-expenses-table strong, .responsible-cell { overflow-wrap: anywhere; }
+  .responsible-grid strong, .responsible-cell b, .amount-cell { font-variant-numeric: tabular-nums; }
 
   .monthly-expenses-table th:nth-last-child(-n + 2),
   .monthly-expenses-table td:nth-last-child(-n + 2) {
@@ -321,9 +395,6 @@
   .monthly-expenses-table td strong {
     display: block;
     max-width: 300px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .amount-cell {
@@ -347,6 +418,19 @@
   }
 
   @media (max-width: 560px) {
+    .monthly-expenses-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .monthly-expenses-table, .monthly-expenses-table tbody { display: block; }
+    .monthly-expenses-table tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      align-items: center;
+      border-bottom: 1px solid var(--line);
+    }
+    .monthly-expenses-table td { border: 0; }
+    .monthly-expenses-table td:first-child { grid-row: 1; grid-column: 1; }
+    .monthly-expenses-table .responsible-cell { grid-row: 2; grid-column: 1 / -1; padding-top: 0; }
+    .monthly-expenses-table .amount-cell { grid-row: 1; grid-column: 2; }
+    .monthly-expenses-table td:last-child { grid-row: 1; grid-column: 3; }
     .monthly-expenses-filters {
       flex-direction: column;
     }

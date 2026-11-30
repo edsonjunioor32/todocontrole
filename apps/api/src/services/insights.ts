@@ -385,11 +385,15 @@ export function monthlyExpenses(
   const self = getSelfPerson(db, ownerId);
   const selfShare = new Map<string, number>();
   const hasSplits = new Set<string>();
+  const shares = new Map<string, { personId: string; amountCents: number }[]>();
   for (const s of splitsOf(
     db,
     all.map((t) => t.id),
   )) {
     hasSplits.add(s.transactionId);
+    const rows = shares.get(s.transactionId) ?? [];
+    rows.push({ personId: s.personId, amountCents: s.amountCents });
+    shares.set(s.transactionId, rows);
     if (s.personId === self.id)
       selfShare.set(s.transactionId, (selfShare.get(s.transactionId) ?? 0) + s.amountCents);
   }
@@ -421,6 +425,7 @@ export function monthlyExpenses(
       installmentCount: t.installmentCount,
       // splits de estorno são gravados com sinal; o core espera valor absoluto.
       selfShareCents: hasSplits.has(t.id) ? Math.abs(selfShare.get(t.id) ?? 0) : null,
+      shares: shares.get(t.id) ?? [],
     })),
   });
 }

@@ -192,6 +192,8 @@ export function createApi(opts: ApiOptions) {
     aliases: crud<Alias, AliasInput>('/api/aliases'),
 
     transactions: {
+      get: (id: string) =>
+        request<Transaction>('GET', `/api/transactions/${encodeURIComponent(id)}`),
       list: (f: { month?: string; cardId?: string } = {}) =>
         request<Transaction[]>('GET', `/api/transactions${q(f)}`),
       create: (input: TransactionCreate) =>

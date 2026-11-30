@@ -45,7 +45,7 @@
   let savingOwner = $state<string | null>(null);
   let ownerError = $state<string | null>(null);
   let ownerErrorId = $state<string | null>(null);
-  let ownerNotice = $state('');
+  let savedOwnerId = $state<string | null>(null);
   let loadId = 0;
 
   // A agregação vive no core (summarizeMonthlyExpenses) e chega pronta da API.
@@ -122,10 +122,10 @@
     savingOwner = item.id;
     ownerErrorId = item.id;
     ownerError = null;
-    ownerNotice = '';
+    savedOwnerId = null;
     try {
       await api.transactions.update(item.id, { splits: [{ personId, percent: 100 }] });
-      ownerNotice = `Responsável alterado para ${personLabel(personId)}.`;
+      savedOwnerId = item.id;
       await load(true);
     } catch (err) {
       select.value = previous;
@@ -172,7 +172,6 @@
   </Topbar>
 
   <div class="content">
-    <p class="sr-only" role="status">{ownerNotice}</p>
     <section class="card section monthly-expenses-intro">
       <div>
         <h2>{formatMonth(month)}</h2>
@@ -296,7 +295,13 @@
                             <option value={person.id}>{personLabel(person.id)}</option>
                           {/each}
                         </select>
-                        {#if savingOwner === item.id}<small>Salvando…</small>{/if}
+                        <span class="owner-feedback" role="status">
+                          {#if savedOwnerId === item.id}
+                            <small class="owner-saved">✓ Responsável salvo</small>
+                          {:else if savingOwner === item.id}
+                            <small>Salvando…</small>
+                          {/if}
+                        </span>
                       {:else}
                         {#each shares as share}
                           <span>{personLabel(share.personId)} <b>{formatBRL(share.amountCents)}</b></span>
@@ -426,6 +431,8 @@
   }
 
   .responsible-cell span { display: block; }
+  .owner-feedback:not(:empty) { margin-top: 4px; }
+  .monthly-expenses-table .owner-saved { color: var(--accent); font-weight: 600; }
   .owner-select {
     width: min(100%, 190px);
     min-height: 36px;

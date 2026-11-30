@@ -1,5 +1,17 @@
 # Deploy
 
+## Auditoria de rateios
+
+Execute em modo somente leitura, de preferência sobre uma cópia do backup:
+
+```bash
+sqlite3 -readonly -header -column /caminho/backup.db < deploy/audit-splits.sql
+```
+
+A consulta lista receitas, despesas e estornos ativos com soma de rateios divergente,
+incluindo lançamentos sem rateio. Transferências e pagamentos de fatura ficam
+fora da verificação. Nenhuma linha no resultado indica que os rateios conferem.
+
 ## backup.sh (cron)
 
 O cron de backup executa a cópia instalada em `/opt/todocontrole/deploy/backup.sh`,

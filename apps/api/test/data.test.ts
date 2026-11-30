@@ -138,8 +138,8 @@ describe('importação de extratos', () => {
       )
     ).body.data;
     expect(txs.map((t) => [t.type, t.amountCents, t.source]).sort()).toEqual([
-      ['expense', 12345, 'import'],
-      ['income', 500000, 'import'],
+      ['expense', 12345, 'ofx'],
+      ['income', 500000, 'ofx'],
     ]);
 
     // mesmo lançamento digitado à mão é reconhecido pelo hash

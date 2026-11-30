@@ -382,8 +382,7 @@ input[aria-invalid='true'] {
   flex-wrap: wrap;
   justify-content: flex-start;
 }
-.modal .actions,
-.modal-footer {
+.modal .actions {
   margin-top: 8px;
 }
 .inline-form {
@@ -788,14 +787,6 @@ input[aria-invalid='true'] {
 .chart {
   margin: 0 0 16px;
 }
-.chart-label,
-.chart-value {
-  fill: var(--text-soft);
-  font-size: 12.5px;
-}
-.chart-bar {
-  fill: var(--accent);
-}
 .donut-body {
   display: flex;
   gap: 24px;
@@ -805,13 +796,6 @@ input[aria-invalid='true'] {
 .legend {
   flex: 1;
   min-width: 180px;
-}
-.swatch {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  border-radius: var(--radius-full);
-  margin-right: 8px;
 }
 
 /* ---------- tabelas (= .data-table do v1) ---------- */

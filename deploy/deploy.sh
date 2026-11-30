@@ -40,6 +40,16 @@ wait_healthy() {
 PREV_TAG=""
 [ -f "$LAST_GOOD_FILE" ] && PREV_TAG="$(tr -d '[:space:]' < "$LAST_GOOD_FILE")"
 
+# 0. reinstala o backup.sh usado pelo cron (idempotente; só copia se mudou)
+if ! cmp -s deploy/backup.sh "$BACKUP_SCRIPT"; then
+  if sudo -n true 2>/dev/null; then
+    log "instalando deploy/backup.sh em $BACKUP_SCRIPT"
+    sudo -n install -D -m 755 deploy/backup.sh "$BACKUP_SCRIPT"
+  else
+    log "AVISO: $BACKUP_SCRIPT difere do repo e sudo -n indisponível; rode: sudo install -D -m 755 deploy/backup.sh $BACKUP_SCRIPT"
+  fi
+fi
+
 # 1. backup antes de qualquer mudança (migrações só avançam)
 if docker volume inspect todocontrole-data > /dev/null 2>&1; then
   log "backup: $BACKUP_SCRIPT"

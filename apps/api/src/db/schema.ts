@@ -137,6 +137,8 @@ export const transactions = sqliteTable(
     index('transactions_invoice_idx').on(t.invoiceId),
     index('transactions_group_idx').on(t.installmentGroupId),
     index('transactions_source_ref_idx').on(t.source, t.sourceRef),
+    index('transactions_card_deleted_idx').on(t.cardId, t.deletedAt),
+    index('transactions_owner_date_idx').on(t.ownerId, t.date),
   ],
 );
 

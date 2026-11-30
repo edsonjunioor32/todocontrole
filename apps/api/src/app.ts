@@ -179,7 +179,7 @@ export function createApp(deps: AppDeps) {
   );
 
   api.route('/transactions', transactionExtraRoutes(db));
-  api.route('/transactions', transactionRoutes(db));
+  api.route('/transactions', transactionRoutes(db, now));
   api.route('/budgets', budgetRoutes(db, now));
   api.route('/goals', goalRoutes(db, now));
   api.route('/recurrences', recurrenceRoutes(db, now));

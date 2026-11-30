@@ -104,6 +104,8 @@ export interface TransactionPatch {
   invoiceId?: string;
   amountCents?: number;
   splits?: SplitShareInput[];
+  /** Confirma alteração de parcelas em faturas já fechadas/pagas. */
+  confirmClosedInvoices?: boolean;
 }
 
 export interface CreatedTransactions {

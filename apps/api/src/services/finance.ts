@@ -96,7 +96,7 @@ export interface CreatedTransactions {
 
 /** Cria lançamento(s) com splits, fatura e parcelamento calculados no core. */
 export function createTransaction(
-  db: DB,
+  db: Conn,
   ownerId: string,
   input: TransactionInputT,
   actor: Actor,
@@ -382,46 +382,69 @@ export function closeInvoice(
       .set({ status: 'closed', updatedAt: nowIso() })
       .where(eq(invoices.id, invoiceId))
       .run();
-    const txIds = s.items.filter((t) => t.type !== 'invoice_payment').map((t) => t.id);
-    const splitRows = splitsOf(tx, txIds);
-    const drafts = receivablesByInvoice(
-      [
-        {
-          invoiceId,
-          splits: splitRows.map((r) => ({ personId: r.personId, amountCents: r.amountCents })),
-        },
-      ],
-      self.id,
-    );
-    for (const d of drafts) {
-      const existing = tx
-        .select()
-        .from(receivables)
-        .where(and(eq(receivables.personId, d.personId), eq(receivables.invoiceId, invoiceId)))
-        .get();
-      if (existing) {
-        tx.update(receivables)
-          .set({
-            amountCents: d.amountCents,
-            status: receivableStatus(d.amountCents, existing.receivedCents),
-            updatedAt: nowIso(),
-          })
-          .where(eq(receivables.id, existing.id))
-          .run();
-      } else {
-        tx.insert(receivables)
-          .values({
-            id: newId(),
-            ownerId,
-            personId: d.personId,
-            invoiceId,
-            amountCents: d.amountCents,
-          })
-          .run();
-      }
-    }
+    const drafts = syncInvoiceReceivables(tx, ownerId, invoiceId, s.items, self.id);
     if (today > s.invoice.closingDate) recomputeCarry(tx, ownerId, invoiceId, today);
     audit(tx, ownerId, actor, 'invoices', invoiceId, 'close', undefined, { receivables: drafts });
     return { receivables: drafts };
   });
+}
+
+/**
+ * Recalcula os recebíveis por pessoa de uma fatura a partir dos splits atuais.
+ * Pessoas que deixaram de dever têm o recebível zerado (o histórico de
+ * recebimentos é preservado). Não altera o status da fatura.
+ */
+export function syncInvoiceReceivables(
+  tx: Conn,
+  ownerId: string,
+  invoiceId: string,
+  items?: readonly (typeof transactions.$inferSelect)[],
+  selfId?: string,
+) {
+  const rows =
+    items ??
+    tx
+      .select()
+      .from(transactions)
+      .where(and(eq(transactions.invoiceId, invoiceId), isNull(transactions.deletedAt)))
+      .all();
+  const self = selfId ?? getSelfPerson(tx, ownerId).id;
+  const txIds = rows.filter((t) => t.type !== 'invoice_payment').map((t) => t.id);
+  const splitRows = splitsOf(tx, txIds);
+  const drafts = receivablesByInvoice(
+    [
+      {
+        invoiceId,
+        splits: splitRows.map((r) => ({ personId: r.personId, amountCents: r.amountCents })),
+      },
+    ],
+    self,
+  );
+  const existingRows = tx
+    .select()
+    .from(receivables)
+    .where(eq(receivables.invoiceId, invoiceId))
+    .all();
+  const byPerson = new Map(existingRows.map((r) => [r.personId, r] as const));
+  const targets = new Map(drafts.map((d) => [d.personId, d.amountCents] as const));
+  for (const r of existingRows) if (!targets.has(r.personId)) targets.set(r.personId, 0);
+  for (const [personId, amountCents] of targets) {
+    const existing = byPerson.get(personId);
+    if (existing) {
+      if (existing.amountCents === amountCents) continue;
+      tx.update(receivables)
+        .set({
+          amountCents,
+          status: receivableStatus(amountCents, existing.receivedCents),
+          updatedAt: nowIso(),
+        })
+        .where(eq(receivables.id, existing.id))
+        .run();
+    } else if (amountCents !== 0) {
+      tx.insert(receivables)
+        .values({ id: newId(), ownerId, personId, invoiceId, amountCents })
+        .run();
+    }
+  }
+  return drafts;
 }

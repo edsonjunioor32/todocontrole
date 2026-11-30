@@ -71,7 +71,7 @@ function match(rules: Rule[], text: string): BrandMark | null {
 }
 
 /** Monograma genérico: iniciais do nome sobre a cor cadastrada (ou neutra). */
-export function genericMark(name: string, color?: string | null): BrandMark {
+function genericMark(name: string, color?: string | null): BrandMark {
   const words = name.trim().split(/\s+/).filter(Boolean);
   const [a, b] = words;
   const monogram = a && b ? `${a[0]}${b[0]}`.toUpperCase() : (a ?? '?').slice(0, 2).toUpperCase();

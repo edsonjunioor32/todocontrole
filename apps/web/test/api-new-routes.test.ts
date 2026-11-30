@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createApi, DELETE_ALL_CONFIRMATION, REPLACE_CONFIRMATION } from '../src/lib/api.ts';
+import {
+  closedInvoiceIds,
+  createApi,
+  DELETE_ALL_CONFIRMATION,
+  REPLACE_CONFIRMATION,
+} from '../src/lib/api.ts';
 import { readFileText } from '../src/lib/files.ts';
 
 const json = (status: number, body: unknown) =>
@@ -144,5 +149,47 @@ describe('cliente das rotas novas', () => {
       auth: 'Bearer tok',
     });
     await expect(api.exports.json()).rejects.toThrow('falhou');
+  });
+
+  it('transactions.get usa GET com id codificado e propaga 404', async () => {
+    const { api, call } = setup(
+      json(200, { data: { id: 'a/b' } }),
+      json(404, { error: 'Lançamento não encontrado' }),
+    );
+    await expect(api.transactions.get('a/b')).resolves.toEqual({ id: 'a/b' });
+    expect(call(0)).toMatchObject({
+      url: 'https://api.test/api/transactions/a%2Fb',
+      method: 'GET',
+    });
+    await expect(api.transactions.get('x')).rejects.toMatchObject({
+      status: 404,
+      message: 'Lançamento não encontrado',
+    });
+  });
+
+  it('transactions.update envia scope e expõe 409 invoice_closed', async () => {
+    const { api, call } = setup(
+      json(409, { error: 'invoice_closed', invoiceIds: ['inv1', 'inv2'] }),
+      json(200, { data: { id: 't1' } }),
+      json(200, { data: { id: 't1' } }),
+    );
+    const splits = [{ personId: 'p1', percent: 100 }];
+    const err = await api.transactions
+      .update('t1', { splits }, 'following')
+      .catch((e: unknown) => e);
+    expect(closedInvoiceIds(err)).toEqual(['inv1', 'inv2']);
+    expect(call(0)).toMatchObject({
+      url: 'https://api.test/api/transactions/t1?scope=following',
+      method: 'PATCH',
+      body: { splits },
+    });
+    await api.transactions.update('t1', { splits, confirmClosedInvoices: true }, 'all');
+    expect(call(1)).toMatchObject({
+      url: 'https://api.test/api/transactions/t1?scope=all',
+      body: { splits, confirmClosedInvoices: true },
+    });
+    await api.transactions.update('t1', { splits });
+    expect(call(2).url).toBe('https://api.test/api/transactions/t1');
+    expect(closedInvoiceIds(new Error('x'))).toBeNull();
   });
 });

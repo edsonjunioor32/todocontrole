@@ -145,3 +145,36 @@ describe('summarizeMonthlyExpenses', () => {
     });
   });
 });
+
+describe('summarizeMonthlyExpenses: shares opcional', () => {
+  it('shares é repassado ao item sem alterar totais', () => {
+    const base = tx({
+      id: 'a',
+      accountId: 'acc',
+      amountCents: 4000,
+      type: 'refund',
+      selfShareCents: 2000,
+    });
+    const withShares = tx({
+      ...base,
+      shares: [
+        { personId: 'self', amountCents: -2000 },
+        { personId: 'ana', amountCents: -2000 },
+      ],
+    });
+    const plain = summarizeMonthlyExpenses({
+      month: '2026-12',
+      transactions: [base],
+      invoices: [],
+    });
+    const rich = summarizeMonthlyExpenses({
+      month: '2026-12',
+      transactions: [withShares],
+      invoices: [],
+    });
+    expect(rich.totalCents).toBe(plain.totalCents);
+    expect(rich.selfCents).toBe(plain.selfCents);
+    expect(rich.groups[0]?.items[0]?.shares).toEqual(withShares.shares);
+    expect(plain.groups[0]?.items[0]?.shares).toBeUndefined();
+  });
+});

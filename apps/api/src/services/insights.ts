@@ -2,6 +2,8 @@ import {
   accountBalance,
   addMonths,
   groupKeysOf,
+  invoiceBalance,
+  invoiceStatus,
   NO_GROUP,
   projectMonth,
   summarizeMonthlyExpenses,
@@ -362,7 +364,45 @@ export function monthlyExpenses(
       ),
     )
     .all();
-  const summaries = monthInvoices.map((inv) => invoiceSummary(db, ownerId, inv.id, today));
+  // Itens de todas as faturas do mês numa única query (evita N+1 por fatura).
+  const invoiceIds = monthInvoices.map((inv) => inv.id);
+  const invoiceItems =
+    invoiceIds.length === 0
+      ? []
+      : db
+          .select()
+          .from(transactions)
+          .where(and(inArray(transactions.invoiceId, invoiceIds), isNull(transactions.deletedAt)))
+          .orderBy(transactions.date)
+          .all();
+  const itemsByInvoice = new Map<string, TxRow[]>();
+  for (const t of invoiceItems) {
+    const list = itemsByInvoice.get(t.invoiceId as string) ?? [];
+    list.push(t);
+    itemsByInvoice.set(t.invoiceId as string, list);
+  }
+  const summaries = monthInvoices.map((invoice) => {
+    const items = itemsByInvoice.get(invoice.id) ?? [];
+    const paid = items
+      .filter((t) => t.type === 'invoice_payment')
+      .reduce((a, t) => a + t.amountCents, 0);
+    const balance = invoiceBalance({
+      charges: items.filter((t) => t.type === 'expense').map((t) => t.amountCents),
+      credits: items.filter((t) => t.type === 'refund').map((t) => t.amountCents),
+      carriedCents: invoice.carriedBalanceCents,
+      paidCents: paid,
+    });
+    const status = invoiceStatus(
+      {
+        closingDate: invoice.closingDate,
+        dueDate: invoice.dueDate,
+        totalCents: balance.totalCents,
+        paidCents: paid,
+      },
+      today,
+    );
+    return { invoice, status, payableCents: balance.payableCents, items };
+  });
   const cardTxs = summaries.flatMap((s) => s.items);
   const accountTxs = q.cardId
     ? []

@@ -32,12 +32,13 @@ import {
   recomputeCarry,
   softDeleteTransactions,
   splitsOf,
+  syncInvoiceReceivables,
 } from '../services/finance.ts';
 import { parseBody } from './validate.ts';
 
 type App = Hono<{ Variables: AuthVars }>;
 
-export function transactionRoutes(db: DB): App {
+export function transactionRoutes(db: DB, now: () => Date = () => new Date()): App {
   const app: App = new Hono();
   const find = (ownerId: string, id: string) => {
     const row = db
@@ -100,7 +101,8 @@ export function transactionRoutes(db: DB): App {
         .get();
       if (!acc) throw new HttpError(404, 'conta não encontrada');
     }
-    const r = createTransaction(db, ownerId, input, 'web');
+    // Origem é definida pelo canal, não pelo cliente.
+    const r = createTransaction(db, ownerId, { ...input, source: 'app' }, 'web');
     return c.json({ data: r }, r.idempotent ? 200 : 201);
   });
 
@@ -117,10 +119,21 @@ export function transactionRoutes(db: DB): App {
     })
     .partial();
 
+  const PatchBody = Patch.extend({ confirmClosedInvoices: z.boolean().optional() });
+  const Scope = z.enum(['this', 'following', 'all']);
+
+  /**
+   * scope (query): this | following | all. Campos de alocação (splits e
+   * categoria) propagam às parcelas irmãs; os demais campos valem só para a
+   * parcela atual. Faturas não abertas exigem confirmClosedInvoices.
+   */
   app.patch('/:id', async (c) => {
     const ownerId = c.get('ownerId');
     const before = find(ownerId, c.req.param('id'));
-    const p = await parseBody(c, Patch);
+    const scopeParsed = Scope.safeParse(c.req.query('scope') ?? 'this');
+    if (!scopeParsed.success) throw new HttpError(422, 'scope inválido');
+    const scope = scopeParsed.data;
+    const { confirmClosedInvoices, ...p } = await parseBody(c, PatchBody);
     if (p.invoiceId) {
       const inv = db
         .select()
@@ -136,32 +149,91 @@ export function transactionRoutes(db: DB): App {
       if (!inv || inv.cardId !== before.cardId)
         throw new HttpError(422, 'fatura inválida para este cartão');
     }
+    const propagates = p.splits !== undefined || p.categoryId !== undefined;
+    let siblings: (typeof transactions.$inferSelect)[] = [];
+    if (before.installmentGroupId && scope !== 'this' && propagates) {
+      siblings = db
+        .select()
+        .from(transactions)
+        .where(
+          and(
+            eq(transactions.ownerId, ownerId),
+            eq(transactions.installmentGroupId, before.installmentGroupId),
+            isNull(transactions.deletedAt),
+            ...(scope === 'following'
+              ? [gte(transactions.installmentNumber, before.installmentNumber ?? 1)]
+              : []),
+          ),
+        )
+        .all()
+        .filter((t) => t.id !== before.id);
+    }
+
+    const today = toSaoPauloDate(now());
+    const affectedInvoiceIds = [
+      ...new Set(
+        [before.invoiceId, p.invoiceId, ...siblings.map((s) => s.invoiceId)].filter(
+          (id): id is string => Boolean(id),
+        ),
+      ),
+    ];
+    const closedInvoiceIds = affectedInvoiceIds.filter((id) => {
+      const s = invoiceSummary(db, ownerId, id, today);
+      return s.invoice.status !== 'open' || s.status !== 'open';
+    });
+    if (closedInvoiceIds.length > 0 && !confirmClosedInvoices) {
+      return c.json({ error: 'invoice_closed', invoiceIds: closedInvoiceIds }, 409);
+    }
+
     db.transaction((tx) => {
       const { splits, ...fields } = p;
       tx.update(transactions)
         .set({ ...fields, updatedAt: nowIso() })
         .where(eq(transactions.id, before.id))
         .run();
-      if (splits !== undefined || p.amountCents !== undefined) {
-        const amount = p.amountCents ?? before.amountCents;
-        const self = getSelfPerson(tx, ownerId);
-        const current = splitsOf(tx, [before.id]);
+      const self = getSelfPerson(tx, ownerId);
+      const rewriteSplits = (
+        row: typeof transactions.$inferSelect,
+        amount: number,
+        explicit: typeof splits,
+      ) => {
+        // Percentual herdado sobre o valor absoluto: estorno legado pode estar negativo.
+        const base = Math.max(1, Math.abs(row.amountCents));
         const shares =
-          splits ??
-          current
+          explicit ??
+          splitsOf(tx, [row.id])
             .filter((s) => s.personId !== self.id)
             .map((s) => ({
               personId: s.personId,
-              percent: (Math.abs(s.amountCents) * 100) / Math.max(1, before.amountCents),
+              percent: Math.min(100, (Math.abs(s.amountCents) * 100) / base),
             }));
-        const sign = before.type === 'refund' ? -1 : 1;
-        const next = computeSplits(sign * amount, self.id, shares);
+        const sign = row.type === 'refund' ? -1 : 1;
+        const next = computeSplits(sign * Math.abs(amount), self.id, shares);
         tx.run(
-          sql`UPDATE transaction_splits SET deleted_at = ${nowIso()} WHERE transaction_id = ${before.id} AND deleted_at IS NULL`,
+          sql`UPDATE transaction_splits SET deleted_at = ${nowIso()} WHERE transaction_id = ${row.id} AND deleted_at IS NULL`,
         );
-        insertSplits(tx, ownerId, before.id, next);
+        insertSplits(tx, ownerId, row.id, next);
+      };
+      if (splits !== undefined || p.amountCents !== undefined) {
+        rewriteSplits(before, p.amountCents ?? before.amountCents, splits);
       }
-      audit(tx, ownerId, 'web', 'transactions', before.id, 'update', before, p);
+      audit(tx, ownerId, 'web', 'transactions', before.id, 'update', before, { ...p, scope });
+      for (const sib of siblings) {
+        const sibFields = p.categoryId !== undefined ? { categoryId: p.categoryId } : {};
+        tx.update(transactions)
+          .set({ ...sibFields, updatedAt: nowIso() })
+          .where(eq(transactions.id, sib.id))
+          .run();
+        // Cada parcela recalcula sobre o seu próprio valor.
+        if (splits !== undefined) rewriteSplits(sib, sib.amountCents, splits);
+        audit(tx, ownerId, 'web', 'transactions', sib.id, 'update', sib, {
+          ...sibFields,
+          ...(splits !== undefined ? { splits } : {}),
+          scope,
+          origin: before.id,
+        });
+      }
+      for (const invoiceId of closedInvoiceIds) syncInvoiceReceivables(tx, ownerId, invoiceId);
     });
     const after = find(ownerId, before.id);
     return c.json({ data: { ...after, splits: splitsOf(db, [after.id]) } });

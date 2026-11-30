@@ -233,6 +233,29 @@ export function importBackup(
 
 // ---------------- extratos ----------------
 
+/** Origens gravadas por importações (inclui 'import', legado anterior à origem real). */
+const IMPORTED_SOURCES = new Set(['import', 'ourocard', 'ofx', 'csv', 'legacy', 'backup']);
+
+/** Orçamentos do app antigo cuja categoria foi mapeada; os demais viram warning. */
+export function legacyBudgetRows(
+  rows: readonly { legacyCategoryId: string; month: string; limitCents: number }[],
+  cat: (legacyId: string | null) => string | null,
+  warnings: string[],
+): { categoryId: string; month: string; limitCents: number }[] {
+  const out: { categoryId: string; month: string; limitCents: number }[] = [];
+  for (const b of rows) {
+    const categoryId = cat(b.legacyCategoryId);
+    if (!categoryId) {
+      warnings.push(
+        `orçamento ${b.month} da categoria ${b.legacyCategoryId} sem categoria, ignorado`,
+      );
+      continue;
+    }
+    out.push({ categoryId, month: b.month, limitCents: b.limitCents });
+  }
+  return out;
+}
+
 export interface StatementImportInput {
   content: string;
   format?: StatementFormat | undefined;
@@ -420,7 +443,7 @@ export function importStatement(db: DB, ownerId: string, input: StatementImportI
         ? (candidates.find(
             (candidate) =>
               !repairIds.has(candidate.id) &&
-              candidate.source === 'import' &&
+              IMPORTED_SOURCES.has(candidate.source) &&
               invoiceReferenceById.get(candidate.invoiceId ?? '') !== referenceMonth &&
               (candidate.installmentNumber ?? null) === (r.installmentNumber ?? null) &&
               (candidate.installmentCount ?? null) === (r.installmentCount ?? null),
@@ -467,62 +490,68 @@ export function importStatement(db: DB, ownerId: string, input: StatementImportI
     if (invoiceSummary(db, ownerId, invoiceId, today).status === 'paid') return 'paid';
     return current === 'paid' ? 'paid' : 'pending';
   };
-  if (!input.dryRun) {
-    for (const p of fresh) {
-      if (p.repairId) {
-        const invoiceId = ensureCorrectionInvoice();
-        if (!invoiceId) throw new HttpError(422, 'não foi possível resolver a fatura Ourocard');
-        const values = {
-          type: p.type as 'expense' | 'refund',
-          description: p.description.slice(0, 200),
-          amountCents: p.amountCents,
-          date: p.date,
-          accountId: null,
-          cardId: target.id,
-          invoiceId,
-          status: correctionStatus(invoiceId, p.repairStatus),
-          installmentNumber: p.installmentNumber ?? null,
-          installmentCount: p.installmentCount ?? null,
-          source: 'import' as const,
-          sourceRef: p.ref,
-          note: 'Importado de fatura Ourocard',
-          ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
-          updatedAt: nowIso(),
-        };
-        db.update(transactions)
-          .set(values)
-          .where(and(eq(transactions.ownerId, ownerId), eq(transactions.id, p.repairId)))
-          .run();
-        audit(db, ownerId, 'web', 'transactions', p.repairId, 'update', undefined, values);
-        corrected += 1;
-        continue;
+  // Origem real do lançamento: o formato efetivamente detectado.
+  const importSource: StatementFormat = parsed.format;
+  // Reparos e criações são atômicos: falha no meio não deixa importação parcial.
+  if (!input.dryRun)
+    db.transaction((tx) => {
+      for (const p of fresh) {
+        if (p.repairId) {
+          const invoiceId = ensureCorrectionInvoice();
+          if (!invoiceId) throw new HttpError(422, 'não foi possível resolver a fatura Ourocard');
+          const values = {
+            type: p.type as 'expense' | 'refund',
+            description: p.description.slice(0, 200),
+            amountCents: p.amountCents,
+            date: p.date,
+            accountId: null,
+            cardId: target.id,
+            invoiceId,
+            status: correctionStatus(invoiceId, p.repairStatus),
+            installmentNumber: p.installmentNumber ?? null,
+            installmentCount: p.installmentCount ?? null,
+            source: importSource,
+            sourceRef: p.ref,
+            note: 'Importado de fatura Ourocard',
+            ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
+            updatedAt: nowIso(),
+          };
+          tx.update(transactions)
+            .set(values)
+            .where(and(eq(transactions.ownerId, ownerId), eq(transactions.id, p.repairId)))
+            .run();
+          audit(tx, ownerId, 'web', 'transactions', p.repairId, 'update', undefined, values);
+          corrected += 1;
+          continue;
+        }
+        const res = createTransaction(
+          tx,
+          ownerId,
+          {
+            clientId: p.ref,
+            type: p.type as 'expense' | 'income' | 'refund',
+            description: p.description.slice(0, 200),
+            amountCents: p.amountCents,
+            date: p.date,
+            accountId: isCard ? null : target.id,
+            cardId: isCard ? target.id : null,
+            categoryId: input.categoryId ?? null,
+            status: 'paid',
+            installments: 1,
+            splits: [],
+            source: importSource,
+            note: 'Importado de extrato',
+            ...(isCard && referenceMonth ? { invoiceReferenceMonth: referenceMonth } : {}),
+            ...(p.installmentNumber !== undefined
+              ? { installmentNumber: p.installmentNumber }
+              : {}),
+            ...(p.installmentCount !== undefined ? { installmentCount: p.installmentCount } : {}),
+          },
+          'web',
+        );
+        if (!res.idempotent) created += 1;
       }
-      const res = createTransaction(
-        db,
-        ownerId,
-        {
-          clientId: p.ref,
-          type: p.type as 'expense' | 'income' | 'refund',
-          description: p.description.slice(0, 200),
-          amountCents: p.amountCents,
-          date: p.date,
-          accountId: isCard ? null : target.id,
-          cardId: isCard ? target.id : null,
-          categoryId: input.categoryId ?? null,
-          status: 'paid',
-          installments: 1,
-          splits: [],
-          source: 'import',
-          note: 'Importado de extrato',
-          ...(isCard && referenceMonth ? { invoiceReferenceMonth: referenceMonth } : {}),
-          ...(p.installmentNumber !== undefined ? { installmentNumber: p.installmentNumber } : {}),
-          ...(p.installmentCount !== undefined ? { installmentCount: p.installmentCount } : {}),
-        },
-        'web',
-      );
-      if (!res.idempotent) created += 1;
-    }
-  }
+    });
   return {
     dryRun: input.dryRun,
     total: rows.length,
@@ -628,10 +657,9 @@ export function importLegacy(db: DB, ownerId: string, state: LegacyState, dryRun
         tx.insert(people).values({ id: thirdId, ownerId, name: THIRD_PARTY_PERSON }).run();
     }
 
-    for (const b of plan.budgets) {
-      const categoryId = cat(b.legacyCategoryId) as string;
+    for (const b of legacyBudgetRows(plan.budgets, cat, warnings)) {
       tx.insert(budgets)
-        .values({ id: newId(), ownerId, categoryId, month: b.month, limitCents: b.limitCents })
+        .values({ id: newId(), ownerId, ...b })
         .onConflictDoNothing()
         .run();
     }
@@ -672,7 +700,7 @@ export function importLegacy(db: DB, ownerId: string, state: LegacyState, dryRun
         categoryId: cat(t.legacyCategoryId),
         installmentNumber: t.installmentNumber,
         installmentCount: t.installmentCount,
-        source: 'import',
+        source: 'legacy' as const,
         note: t.note,
       };
       if (t.type === 'transfer') {

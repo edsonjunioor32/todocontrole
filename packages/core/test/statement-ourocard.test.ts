@@ -209,3 +209,19 @@ describe('OFX e CSV: bordas', () => {
     expect(r.errors.length).toBe(1);
   });
 });
+
+describe('Ourocard: rótulo sem data na janela', () => {
+  it('continua procurando o rótulo seguinte quando a primeira ocorrência não tem data', () => {
+    const text = [
+      'Ourocard Visa',
+      'Vencimento: consulte abaixo',
+      'x'.repeat(600),
+      'Vencimento 15/11/2026',
+      'Fatura fechada em 05/11/2026',
+      'Lançamentos nesta fatura',
+      '01/11 LOJA BR R$ 5,00',
+    ].join('\n');
+    const r = parseOurocardStatement(text);
+    expect(r.referenceMonth).toBe('2026-11');
+  });
+});

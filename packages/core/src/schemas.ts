@@ -76,7 +76,22 @@ export const TransactionType = z.enum([
   'refund',
 ]);
 export const TransactionStatus = z.enum(['paid', 'pending']);
-export const TransactionSource = z.enum(['app', 'telegram', 'recurrence', 'import']);
+/**
+ * Origem do lançamento. 'import' é legado (dados gravados antes de a origem
+ * registrar o formato); importações novas usam ourocard/ofx/csv/legacy/backup.
+ */
+export const TransactionSource = z.enum([
+  'app',
+  'telegram',
+  'recurrence',
+  'import',
+  'ourocard',
+  'ofx',
+  'csv',
+  'legacy',
+  'backup',
+]);
+export type TransactionSourceT = z.infer<typeof TransactionSource>;
 
 export const TransactionInput = z
   .object({

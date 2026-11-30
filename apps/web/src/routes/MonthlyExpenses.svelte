@@ -7,6 +7,9 @@
   import type { Transaction } from '../lib/types.ts';
   import { untrack } from 'svelte';
   import { api } from '../lib/session.svelte.ts';
+  import { closedInvoiceIds, type EditScope } from '../lib/api.ts';
+  import { parseMoney } from '@todocontrole/core';
+  import type { SplitShareInput } from '../lib/types.ts';
   import {
     currentMonth,
     errorMessage,
@@ -42,10 +45,15 @@
   let editing = $state<Transaction | null>(null);
   let opening = $state<string | null>(null);
   let editError = $state<string | null>(null);
-  let savingOwner = $state<string | null>(null);
-  let ownerError = $state<string | null>(null);
-  let ownerErrorId = $state<string | null>(null);
-  let savedOwnerId = $state<string | null>(null);
+  type Share = { personId: string; amountCents: number };
+  type Feedback = { id: string; status: 'saving' | 'saved' | 'error'; message: string };
+  let feedback = $state<Feedback | null>(null);
+  const saving = $derived(feedback?.status === 'saving');
+  let scopeAsk = $state<((scope: EditScope | null) => void) | null>(null);
+  let closedAsk = $state<((ok: boolean) => void) | null>(null);
+  let allocEdit = $state<{ id: string; values: Record<string, string>; error: string | null } | null>(
+    null,
+  );
   let loadId = 0;
 
   // A agregação vive no core (summarizeMonthlyExpenses) e chega pronta da API.
@@ -68,7 +76,8 @@
       summary = result;
       return true;
     } catch (err) {
-      if (id === loadId) error = errorMessage(err);
+      // Recarga silenciosa (após salvar) não derruba a tela já exibida.
+      if (id === loadId && !quiet) error = errorMessage(err);
       return false;
     } finally {
       if (id === loadId) loading = false;
@@ -97,18 +106,17 @@
     for (const group of visibleGroups)
       for (const item of group.items)
         for (const share of itemShares(item))
-          totals.set(share.personId, (totals.get(share.personId) ?? 0) + share.amountCents);
+          if (share.personId) totals.set(share.personId, (totals.get(share.personId) ?? 0) + share.amountCents);
     return [...totals].sort((a, b) => b[1] - a[1]);
   });
 
-  function itemShares(item: ExpenseItem) {
-    if (item.shares?.length) return item.shares.filter((share) => share.amountCents !== 0);
-    if (!refs) return [];
-    const other = item.signedCents - item.selfCents;
-    return [
-      { personId: refs.self.id, amountCents: item.selfCents },
-      ...(other ? [{ personId: '', amountCents: other }] : []),
-    ].filter((share) => share.amountCents !== 0);
+  function itemShares(item: ExpenseItem): Share[] {
+    return (item.shares ?? []).filter((share) => share.amountCents !== 0);
+  }
+
+  function canEditOwner(shares: readonly Share[]): boolean {
+    const only = shares.length === 1 ? shares[0] : undefined;
+    return Boolean(only?.personId && refs?.people.some((person) => person.id === only.personId));
   }
 
   function personLabel(id: string) {
@@ -116,24 +124,90 @@
     return refs?.people.find((person) => person.id === id)?.name ?? 'Responsável não identificado';
   }
 
+  function askScope(): Promise<EditScope | null> {
+    return new Promise((resolve) => {
+      scopeAsk = (scope) => {
+        scopeAsk = null;
+        resolve(scope);
+      };
+    });
+  }
+
+  function askClosedInvoice(): Promise<boolean> {
+    return new Promise((resolve) => {
+      closedAsk = (ok) => {
+        closedAsk = null;
+        resolve(ok);
+      };
+    });
+  }
+
+  /** Envia a nova divisão (perguntando escopo/fatura fechada); devolve true se a API gravou. */
+  async function saveSplits(item: ExpenseItem, splits: SplitShareInput[], label: string) {
+    const scope = (item.installmentCount ?? 0) > 1 ? await askScope() : undefined;
+    if (scope === null) return false;
+    feedback = { id: item.id, status: 'saving', message: 'Salvando…' };
+    try {
+      try {
+        await api.transactions.update(item.id, { splits }, scope);
+      } catch (err) {
+        if (!closedInvoiceIds(err)) throw err;
+        if (!(await askClosedInvoice())) {
+          feedback = null;
+          return false;
+        }
+        await api.transactions.update(item.id, { splits, confirmClosedInvoices: true }, scope);
+      }
+    } catch (err) {
+      feedback = { id: item.id, status: 'error', message: errorMessage(err) };
+      return false;
+    }
+    // O PATCH já gravou: uma falha no recarregamento só acrescenta um aviso.
+    const reloaded = await load(true);
+    feedback = {
+      id: item.id,
+      status: 'saved',
+      message: reloaded
+        ? `✓ ${label} salvo`
+        : `✓ ${label} salvo, mas não foi possível atualizar os totais.`,
+    };
+    return true;
+  }
+
   async function changeOwner(item: ExpenseItem, event: Event) {
     const select = event.currentTarget as HTMLSelectElement;
     const previous = itemShares(item)[0]?.personId;
-    if (!previous || savingOwner || select.value === previous) return;
-    const personId = select.value;
-    savingOwner = item.id;
-    ownerErrorId = item.id;
-    ownerError = null;
-    savedOwnerId = null;
-    try {
-      await api.transactions.update(item.id, { splits: [{ personId, percent: 100 }] });
-      if (await load(true)) savedOwnerId = item.id;
-    } catch (err) {
-      select.value = previous;
-      ownerError = errorMessage(err);
-    } finally {
-      savingOwner = null;
+    if (!previous || saving || select.value === previous) return;
+    const ok = await saveSplits(item, [{ personId: select.value, percent: 100 }], 'Responsável');
+    if (!ok) select.value = previous;
+  }
+
+  function startAllocEdit(item: ExpenseItem) {
+    const values: Record<string, string> = {};
+    for (const share of itemShares(item))
+      values[share.personId] = (share.amountCents / 100).toFixed(2).replace('.', ',');
+    allocEdit = { id: item.id, values, error: null };
+  }
+
+  async function saveAlloc(item: ExpenseItem) {
+    if (!allocEdit) return;
+    const splits: SplitShareInput[] = [];
+    for (const [personId, text] of Object.entries(allocEdit.values)) {
+      const cents = parseMoney(text);
+      if (cents === null) {
+        allocEdit.error = `Valor inválido para ${personLabel(personId)}.`;
+        return;
+      }
+      if (cents !== 0) splits.push({ personId, amountCents: cents });
     }
+    const sum = splits.reduce((n, sp) => n + (sp.amountCents ?? 0), 0);
+    const total = Math.abs(item.signedCents);
+    if (sum !== total) {
+      allocEdit.error = `A soma da divisão (${formatBRL(sum)}) precisa ser igual ao total (${formatBRL(total)}).`;
+      return;
+    }
+    allocEdit.error = null;
+    if (await saveSplits(item, splits, 'Divisão')) allocEdit = null;
   }
 
   async function openEdit(id: string) {
@@ -284,34 +358,48 @@
                       {#if item.categoryId} · {nameOf(refs?.categories ?? [], item.categoryId)}{/if}
                     </small></td>
                     <td class="responsible-cell">
-                      {#if shares.length === 1 && shares[0]?.personId && refs?.people.some((person) => person.id === shares[0]?.personId)}
+                      {#if allocEdit?.id === item.id}
+                        <form class="alloc-form" onsubmit={(e) => { e.preventDefault(); void saveAlloc(item); }}>
+                          {#each Object.keys(allocEdit.values) as personId (personId)}
+                            <label>
+                              <span>{personLabel(personId)}</span>
+                              <input inputmode="decimal" aria-label={`Valor de ${personLabel(personId)}`} bind:value={allocEdit.values[personId]} />
+                            </label>
+                          {/each}
+                          {#if allocEdit.error}<small role="alert">{allocEdit.error}</small>{/if}
+                          <div class="alloc-actions">
+                            <button type="submit" class="button" disabled={saving}>Salvar divisão</button>
+                            <button type="button" class="button ghost" onclick={() => (allocEdit = null)}>Cancelar edição</button>
+                          </div>
+                        </form>
+                      {:else if canEditOwner(shares)}
                         <select
                           class="owner-select"
                           aria-label={`Responsável por ${item.description}`}
-                          value={shares[0].personId}
-                          disabled={savingOwner !== null || opening !== null}
+                          value={shares[0]?.personId}
+                          disabled={saving || opening !== null}
                           onchange={(event) => changeOwner(item, event)}
                         >
-                          {#each refs.people as person (person.id)}
-                            <option value={person.id}>{personLabel(person.id)}</option>
+                          {#each refs?.people ?? [] as person (person.id)}
+                            <option value={person.id}>{person.name}</option>
                           {/each}
                         </select>
-                        <span class="owner-feedback" role="status">
-                          {#if savedOwnerId === item.id}
-                            <small class="owner-saved">✓ Responsável salvo</small>
-                          {:else if savingOwner === item.id}
-                            <small>Salvando…</small>
-                          {/if}
-                        </span>
                       {:else}
-                        {#each shares as share}
+                        {#each shares as share (share.personId)}
                           <span>{personLabel(share.personId)} <b>{formatBRL(share.amountCents)}</b></span>
                         {/each}
+                        {#if shares.length > 1}
+                          <button type="button" class="link-button" aria-label={`Editar divisão de ${item.description}`} disabled={saving} onclick={() => startAllocEdit(item)}>Editar divisão</button>
+                        {/if}
                       {/if}
-                      {#if ownerError && ownerErrorId === item.id}<small role="alert">{ownerError}</small>{/if}
+                      {#if feedback?.id === item.id && feedback.message}
+                        <span class="owner-feedback" role={feedback.status === 'error' ? 'alert' : 'status'}>
+                          <small class:owner-saved={feedback.status === 'saved'}>{feedback.message}</small>
+                        </span>
+                      {/if}
                     </td>
                     <td class="amount-cell {item.type === 'refund' ? 'positive' : 'negative'}">{formatBRL(item.signedCents)}</td>
-                    <td><button type="button" class="icon-button" title="Editar lançamento" aria-label={`Editar ${item.description}`} disabled={opening !== null || savingOwner !== null} onclick={() => openEdit(item.id)}><Icon name="edit" size={16} /></button></td>
+                    <td><button type="button" class="icon-button" title="Editar lançamento" aria-label={`Editar ${item.description}`} disabled={opening !== null || saving} onclick={() => openEdit(item.id)}><Icon name="edit" size={16} /></button></td>
                   </tr>
                 {/each}
               </tbody>
@@ -329,7 +417,53 @@
   </Modal>
 {/if}
 
+{#if scopeAsk}
+  <Modal title="Alterar parcelas" onclose={() => scopeAsk?.(null)}>
+    <p>Este lançamento é parcelado. Aplicar a alteração em quais parcelas?</p>
+    <div class="modal-actions">
+      <button type="button" class="button" onclick={() => scopeAsk?.('this')}>Só esta parcela</button>
+      <button type="button" class="button" onclick={() => scopeAsk?.('following')}>Esta e as próximas</button>
+      <button type="button" class="button" onclick={() => scopeAsk?.('all')}>Todas as parcelas</button>
+      <button type="button" class="button ghost" onclick={() => scopeAsk?.(null)}>Cancelar</button>
+    </div>
+  </Modal>
+{/if}
+
+{#if closedAsk}
+  <Modal title="Fatura fechada" onclose={() => closedAsk?.(false)}>
+    <p>Esta despesa está em fatura já fechada/paga. Alterar mesmo assim? Os valores a receber serão recalculados.</p>
+    <div class="modal-actions">
+      <button type="button" class="button danger" onclick={() => closedAsk?.(true)}>Alterar mesmo assim</button>
+      <button type="button" class="button ghost" onclick={() => closedAsk?.(false)}>Cancelar</button>
+    </div>
+  </Modal>
+{/if}
+
 <style>
+  .alloc-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .alloc-form label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .alloc-form input {
+    max-width: 110px;
+  }
+
+  .alloc-actions,
+  .modal-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
   .month-toolbar-field input {
     min-width: 190px;
   }

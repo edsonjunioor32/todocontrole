@@ -10,3 +10,4 @@ coverage/
 apps/*/build/
 packages/*/build/
 apps/*/dist/
+*.tar.gz

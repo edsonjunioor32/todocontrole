@@ -30,10 +30,21 @@ import type {
 export const DEFAULT_API_URL = 'https://todocontrole.161.153.104.121.sslip.io';
 const TOKEN_KEY = 'tc.token';
 
+export type EditScope = 'this' | 'following' | 'all';
+
+/** IDs das faturas fechadas/pagas quando a API recusa um PATCH com 409 `invoice_closed`. */
+export function closedInvoiceIds(err: unknown): string[] | null {
+  if (!(err instanceof ApiError) || err.status !== 409 || err.body?.error !== 'invoice_closed')
+    return null;
+  const ids = err.body.invoiceIds;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+}
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    public readonly body: Record<string, unknown> | null = null,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -134,8 +145,9 @@ export function createApi(opts: ApiOptions) {
   async function request<T>(method: Method, path: string, body?: unknown, auth = true): Promise<T> {
     const res = await send(method, path, body, auth);
     if (res.status === 204) return undefined as T;
-    const json = (await res.json().catch(() => null)) as { data?: T; error?: string } | null;
-    if (!res.ok) throw new ApiError(res.status, json?.error ?? `Erro ${res.status}`);
+    const json = (await res.json().catch(() => null)) as
+      ({ data?: T; error?: string } & Record<string, unknown>) | null;
+    if (!res.ok) throw new ApiError(res.status, json?.error ?? `Erro ${res.status}`, json);
     return json?.data as T;
   }
 
@@ -198,8 +210,12 @@ export function createApi(opts: ApiOptions) {
         request<Transaction[]>('GET', `/api/transactions${q(f)}`),
       create: (input: TransactionCreate) =>
         request<CreatedTransactions>('POST', '/api/transactions', input),
-      update: (id: string, patch: TransactionPatch) =>
-        request<Transaction>('PATCH', `/api/transactions/${encodeURIComponent(id)}`, patch),
+      update: (id: string, patch: TransactionPatch, scope?: EditScope) =>
+        request<Transaction>(
+          'PATCH',
+          `/api/transactions/${encodeURIComponent(id)}${scope ? q({ scope }) : ''}`,
+          patch,
+        ),
       remove: (id: string, scope: 'this' | 'following' | 'all' = 'this') =>
         request<{ deleted: number }>(
           'DELETE',

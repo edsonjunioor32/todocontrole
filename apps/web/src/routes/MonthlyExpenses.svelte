@@ -782,6 +782,8 @@
     width: min(100%, 190px);
     min-height: 36px;
   }
+  .person-item-actions > .owner-select { width: 120px; }
+  .person-item-actions > label > .owner-select { width: 150px; }
   .monthly-expenses-table td small { display: block; color: var(--text-muted); }
   .monthly-expenses-table strong, .responsible-cell { overflow-wrap: anywhere; }
   .responsible-grid strong, .responsible-cell b, .amount-cell { font-variant-numeric: tabular-nums; }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { runDaily } from '../src/cron.ts';
 import { createLogger } from '../src/lib/logger.ts';
-import { seed, setup } from './helpers.ts';
+import { seed, setup, type Ctx } from './helpers.ts';
 
 type Tx = {
   id: string;
@@ -26,6 +26,147 @@ type Inv = {
   payableCents: number;
   byPerson: { personId: string; amountCents: number }[];
 };
+
+async function paymentFixture(today = '2026-12-04') {
+  const ctx = await setup({ now: new Date('2026-11-20T15:00:00Z') });
+  const { nubank, wife, itau } = await seed(ctx);
+  const purchase = await ctx.call<Created>('POST', '/transactions', {
+    type: 'expense',
+    description: 'Compra rateada',
+    amountCents: 10000,
+    date: '2026-11-20',
+    cardId: nubank.id,
+    splits: [{ personId: wife.id, percent: 50 }],
+  });
+  const transactionId = purchase.body.data.transactionIds[0];
+  const { body } = await ctx.call<{ data: Tx }>('GET', `/transactions/${transactionId}`);
+  const invoicePath = `/invoices/${body.data.invoiceId}`;
+  ctx.setNow(new Date(`${today}T15:00:00Z`));
+  await ctx.call('POST', `${invoicePath}/close`);
+  const { body: receivables } = await ctx.call<{ data: [{ id: string }] }>('GET', '/receivables');
+  return {
+    ctx,
+    transactionId,
+    invoicePath,
+    receivablePath: `/receivables/${receivables.data[0].id}`,
+    accountId: itau.id,
+    cardId: nubank.id,
+  };
+}
+
+async function keyedPayment(ctx: Ctx, path: string, key: string, body: object) {
+  const res = await ctx.raw(`/api${path}/payments`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${ctx.token}`,
+      'content-type': 'application/json',
+      'idempotency-key': key,
+    },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, body: (await res.json()) as unknown };
+}
+
+describe('idempotência dos pagamentos', () => {
+  it('autoriza Idempotency-Key no preflight do navegador', async () => {
+    const { raw } = await setup();
+    const response = await raw('/api/invoices/example/payments', {
+      method: 'OPTIONS',
+      headers: {
+        origin: 'http://localhost:5173',
+        'access-control-request-method': 'POST',
+        'access-control-request-headers': 'authorization,content-type,idempotency-key',
+      },
+    });
+    expect(response.status).toBe(204);
+    expect(
+      response.headers.get('access-control-allow-headers')?.toLowerCase().split(/,\s*/),
+    ).toContain('idempotency-key');
+  });
+
+  it('registra uma única quitação de fatura e rejeita payload divergente', async () => {
+    const { ctx, invoicePath, accountId } = await paymentFixture();
+    const payload = { amountCents: 10000, accountId };
+    const [first, retry] = await Promise.all([
+      keyedPayment(ctx, invoicePath, 'fatura-1', payload),
+      keyedPayment(ctx, invoicePath, 'fatura-1', { accountId, amountCents: 10000 }),
+    ]);
+    expect(first.status).toBe(201);
+    expect(retry).toEqual(first);
+    expect(retry.body).toMatchObject({ data: { paidCents: 10000, payableCents: 0 } });
+    ctx.setNow(new Date('2026-12-05T15:00:00Z'));
+    expect((await keyedPayment(ctx, invoicePath, 'fatura-1', payload)).status).toBe(201);
+    expect(
+      await keyedPayment(ctx, invoicePath, 'fatura-1', { ...payload, date: '2026-12-04' }),
+    ).toEqual({ status: 409, body: { error: 'idempotency_key_conflict' } });
+    expect((await keyedPayment(ctx, invoicePath, 'fatura-2', payload)).status).toBe(422);
+    expect(
+      ctx.sqlite
+        .prepare("select count(*) as n from transactions where type = 'invoice_payment'")
+        .get(),
+    ).toEqual({ n: 1 });
+  });
+
+  it('registra um único recebimento e rejeita payload divergente', async () => {
+    const { ctx, receivablePath, invoicePath, accountId } = await paymentFixture();
+    const payload = { amountCents: 5000, date: '2026-12-04', accountId };
+    expect((await keyedPayment(ctx, invoicePath, 'pagamento-1', payload)).status).toBe(201);
+    const [first, retry] = await Promise.all([
+      keyedPayment(ctx, receivablePath, 'pagamento-1', payload),
+      keyedPayment(ctx, receivablePath, 'pagamento-1', payload),
+    ]);
+    expect(first.status).toBe(201);
+    expect(retry).toEqual(first);
+    expect(retry.body).toMatchObject({ data: { status: 'received', receivedCents: 5000 } });
+    expect(
+      await keyedPayment(ctx, receivablePath, 'pagamento-1', { ...payload, amountCents: 2000 }),
+    ).toEqual({ status: 409, body: { error: 'idempotency_key_conflict' } });
+    expect(ctx.sqlite.prepare('select count(*) as n from receivable_payments').get()).toEqual({
+      n: 1,
+    });
+  });
+
+  it('valida o saldo com chaves diferentes e permite corrigir a tentativa rejeitada', async () => {
+    const { ctx, invoicePath, accountId } = await paymentFixture('2026-12-03');
+    const payload = { amountCents: 6000, accountId };
+    const attempts = await Promise.all([
+      keyedPayment(ctx, invoicePath, 'saldo-1', payload),
+      keyedPayment(ctx, invoicePath, 'saldo-2', payload),
+    ]);
+    expect(attempts.map((x) => x.status).sort()).toEqual([201, 422]);
+    const failedKey = attempts[0].status === 422 ? 'saldo-1' : 'saldo-2';
+    const corrected = await keyedPayment(ctx, invoicePath, failedKey, {
+      ...payload,
+      amountCents: 4000,
+    });
+    expect(corrected.status).toBe(201);
+    expect(corrected.body).toMatchObject({ data: { paidCents: 10000, payableCents: 0 } });
+  });
+
+  it('reverte recebimento e deixa a chave livre se a auditoria falhar', async () => {
+    const { ctx, receivablePath } = await paymentFixture();
+    ctx.sqlite.exec(`
+      CREATE TRIGGER fail_receipt_audit BEFORE INSERT ON audit_log
+      WHEN NEW.entity = 'receivables' AND NEW.action = 'payment'
+      BEGIN SELECT RAISE(ABORT, 'falha simulada'); END;
+    `);
+    const payload = { amountCents: 3000, date: '2026-12-04' };
+    expect((await keyedPayment(ctx, receivablePath, 'rollback', payload)).status).toBe(500);
+    expect((await ctx.call('GET', '/receivables')).body).toMatchObject({
+      data: [{ receivedCents: 0, status: 'pending' }],
+    });
+    expect(ctx.sqlite.prepare('select count(*) as n from receivable_payments').get()).toEqual({
+      n: 0,
+    });
+    ctx.sqlite.exec('DROP TRIGGER fail_receipt_audit');
+    const corrected = await keyedPayment(ctx, receivablePath, 'rollback', {
+      ...payload,
+      amountCents: 5000,
+    });
+    expect(corrected.status).toBe(201);
+    expect(corrected.body).toMatchObject({ data: { receivedCents: 5000, status: 'received' } });
+  });
+});
 
 describe('cadastros', () => {
   it('CRUD de contas com validação e exclusão lógica', async () => {
@@ -269,6 +410,75 @@ describe('lançamentos', () => {
 });
 
 describe('faturas e recebíveis', () => {
+  it('remove cobrança sem recebimentos ao excluir a compra rateada', async () => {
+    const { ctx, transactionId, receivablePath } = await paymentFixture();
+    expect((await ctx.call('DELETE', `/transactions/${transactionId}`)).status).toBe(200);
+    expect((await ctx.call('GET', '/receivables')).body).toEqual({ data: [] });
+    expect(
+      (
+        await ctx.call('POST', `${receivablePath}/payments`, {
+          amountCents: 100,
+          date: '2026-12-04',
+        })
+      ).status,
+    ).toBe(404);
+  });
+
+  it('cancela apenas a parte em aberto do recebível quando a compra é excluída', async () => {
+    const { ctx, transactionId, receivablePath } = await paymentFixture();
+    const paid = await ctx.call('POST', `${receivablePath}/payments`, {
+      amountCents: 2000,
+      date: '2026-12-04',
+    });
+    expect(paid.status).toBe(201);
+    expect((await ctx.call('DELETE', `/transactions/${transactionId}`)).status).toBe(200);
+    expect((await ctx.call('GET', '/receivables')).body).toMatchObject({
+      data: [{ amountCents: 2000, receivedCents: 2000, status: 'received' }],
+    });
+    expect(
+      ctx.sqlite.prepare('select amount_cents, deleted_at from receivable_payments').all(),
+    ).toEqual([{ amount_cents: 2000, deleted_at: null }]);
+  });
+
+  it('cobra o saldo carregado uma vez e mantém o pagamento já feito na fatura de origem', async () => {
+    const { ctx, accountId, cardId, invoicePath } = await paymentFixture();
+    expect(
+      (await ctx.call('POST', `${invoicePath}/payments`, { amountCents: 3000, accountId })).status,
+    ).toBe(201);
+    const getInvoices = async () =>
+      (await ctx.call<{ data: Inv[] }>('GET', `/invoices?cardId=${cardId}`)).body.data;
+    const invoices = await getInvoices();
+    expect(invoices.reduce((sum, i) => sum + i.payableCents, 0)).toBe(7000);
+    const source = invoices.find((i) => i.invoice.referenceMonth === '2026-12');
+    const next = invoices.find((i) => i.invoice.referenceMonth === '2027-01');
+    expect(source).toMatchObject({
+      totalCents: 10000,
+      paidCents: 3000,
+      payableCents: 0,
+      status: 'partial',
+    });
+    expect(next).toMatchObject({ invoice: { carriedBalanceCents: 7000 }, payableCents: 7000 });
+    expect(
+      (await ctx.call('POST', `${invoicePath}/payments`, { amountCents: 7000, accountId })).status,
+    ).toBe(422);
+    const nextPath = `/invoices/${next?.invoice.id}`;
+    expect(
+      (await ctx.call('POST', `${nextPath}/payments`, { amountCents: 7000, accountId })).status,
+    ).toBe(201);
+    expect((await getInvoices()).reduce((sum, i) => sum + i.payableCents, 0)).toBe(0);
+    expect((await ctx.call('GET', invoicePath)).body).toMatchObject({
+      data: {
+        paidCents: 3000,
+        items: expect.arrayContaining([
+          expect.objectContaining({
+            amountCents: 3000,
+            type: 'invoice_payment',
+          }),
+        ]),
+      },
+    });
+  });
+
   it('fechamento gera recebíveis, cobrança e pagamento parcial leva saldo à próxima', async () => {
     const ctx = await setup({ now: new Date('2026-11-20T15:00:00Z') });
     const s = await seed(ctx);
@@ -325,7 +535,7 @@ describe('faturas e recebíveis', () => {
       accountId: s.itau.id,
     });
     expect(paid.status).toBe(201);
-    expect(paid.body.data).toMatchObject({ payableCents: 8000, status: 'partial' });
+    expect(paid.body.data).toMatchObject({ payableCents: 0, paidCents: 20000, status: 'partial' });
     const invs = (await ctx.call<{ data: Inv[] }>('GET', `/invoices?cardId=${s.nubank.id}`)).body
       .data;
     const next = invs.find((i) => i.invoice.referenceMonth === '2027-01');

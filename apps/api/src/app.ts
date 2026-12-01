@@ -88,7 +88,7 @@ export function createApp(deps: AppDeps) {
     '/api/*',
     cors({
       origin: (o) => (origins.includes(o) ? o : null),
-      allowHeaders: ['authorization', 'content-type'],
+      allowHeaders: ['authorization', 'content-type', 'idempotency-key'],
       allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
       maxAge: 600,
     }),

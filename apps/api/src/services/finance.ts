@@ -1,4 +1,5 @@
 import {
+  addMonths,
   computeSplits,
   invoiceBalance,
   invoiceForReference,
@@ -7,18 +8,21 @@ import {
   receivableStatus,
   receivablesByInvoice,
   shiftInvoice,
+  toSaoPauloDate,
   type InvoiceWindow,
   type Split,
   type SplitShare,
   type TransactionInputT,
 } from '@todocontrole/core';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
 import type { DB } from '../db/client.ts';
 import {
   cards,
   installmentGroups,
   invoices,
   people,
+  receivablePayments,
   receivables,
   transactionSplits,
   transactions,
@@ -27,6 +31,40 @@ import { audit, HttpError, newId, nowIso, type Actor } from '../lib/util.ts';
 
 export type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
 type Conn = DB | Tx;
+
+const paymentHash = (value: unknown) =>
+  createHash('sha256').update(JSON.stringify(value)).digest().subarray(0, 20).toString('base64url');
+
+/**
+ * O prefixo identifica a chave no seu escopo. O sufixo registra o payload
+ * validado no próprio ID, inclusive em backups e após exclusão lógica.
+ * A consulta e a inserção precisam ocorrer na mesma transação IMMEDIATE.
+ */
+export function resolvePaymentId(
+  tx: Tx,
+  table: typeof transactions | typeof receivablePayments,
+  ownerId: string,
+  targetId: string,
+  key: string | undefined,
+  payload: object,
+) {
+  if (key === undefined) return { id: newId(), replay: false };
+  if (!/^[\x21-\x2b\x2d-\x7e]{1,128}$/.test(key)) {
+    throw new HttpError(422, 'Idempotency-Key inválido');
+  }
+  const operation = table === transactions ? 'invoice' : 'receivable';
+  // O recurso tem ID global. Conferir seu titular na consulta também funciona
+  // quando o backup é restaurado numa instalação com outro OWNER_ID.
+  const prefix = `pay1_${paymentHash([operation, targetId, key])}.`;
+  const id = prefix + paymentHash(payload);
+  const existing = tx
+    .select({ id: table.id })
+    .from(table)
+    .where(and(eq(table.ownerId, ownerId), sql`${table.id} GLOB ${prefix + '*'}`))
+    .get();
+  if (existing && existing.id !== id) throw new HttpError(409, 'idempotency_key_conflict');
+  return { id, replay: existing !== undefined };
+}
 
 export function getSelfPerson(db: Conn, ownerId: string): typeof people.$inferSelect {
   const self = db
@@ -50,23 +88,28 @@ export function getCard(db: Conn, ownerId: string, cardId: string) {
   return card;
 }
 
+function invoiceOfMonth(db: Conn, ownerId: string, cardId: string, referenceMonth: string) {
+  return db
+    .select()
+    .from(invoices)
+    .where(
+      and(
+        eq(invoices.ownerId, ownerId),
+        eq(invoices.cardId, cardId),
+        eq(invoices.referenceMonth, referenceMonth),
+        isNull(invoices.deletedAt),
+      ),
+    )
+    .get();
+}
+
 export function ensureInvoice(
   db: Conn,
   ownerId: string,
   cardId: string,
   window: InvoiceWindow,
 ): typeof invoices.$inferSelect {
-  const existing = db
-    .select()
-    .from(invoices)
-    .where(
-      and(
-        eq(invoices.cardId, cardId),
-        eq(invoices.referenceMonth, window.referenceMonth),
-        isNull(invoices.deletedAt),
-      ),
-    )
-    .get();
+  const existing = invoiceOfMonth(db, ownerId, cardId, window.referenceMonth);
   if (existing) return existing;
   const row = { id: newId(), ownerId, cardId, ...window, status: 'open' };
   db.insert(invoices).values(row).run();
@@ -242,19 +285,76 @@ export function splitsOf(db: Conn, transactionIds: string[]) {
     .all();
 }
 
-export function softDeleteTransactions(db: Conn, ownerId: string, ids: string[], actor: Actor) {
+export function softDeleteTransactions(
+  db: Conn,
+  ownerId: string,
+  ids: string[],
+  actor: Actor,
+  today = toSaoPauloDate(new Date()),
+) {
   if (ids.length === 0) return;
   const ts = nowIso();
-  db.update(transactions)
+  const deleted = db
+    .update(transactions)
     .set({ deletedAt: ts, updatedAt: ts })
-    .where(and(eq(transactions.ownerId, ownerId), inArray(transactions.id, ids)))
-    .run();
+    .where(
+      and(
+        eq(transactions.ownerId, ownerId),
+        inArray(transactions.id, ids),
+        isNull(transactions.deletedAt),
+      ),
+    )
+    .returning({ id: transactions.id, invoiceId: transactions.invoiceId })
+    .all();
+  if (deleted.length === 0) return;
   db.update(transactionSplits)
     .set({ deletedAt: ts, updatedAt: ts })
-    .where(inArray(transactionSplits.transactionId, ids))
+    .where(
+      and(
+        inArray(
+          transactionSplits.transactionId,
+          deleted.map((row) => row.id),
+        ),
+        isNull(transactionSplits.deletedAt),
+      ),
+    )
     .run();
-  for (const id of ids)
+  for (const { id } of deleted)
     audit(db, ownerId, actor, 'transactions', id, 'delete', undefined, undefined);
+  const invoiceIds = [...new Set(deleted.flatMap((row) => (row.invoiceId ? [row.invoiceId] : [])))];
+  if (invoiceIds.length === 0) return;
+  const affected = db
+    .select({ invoice: invoices, activeCardId: cards.id })
+    .from(invoices)
+    .leftJoin(cards, and(eq(cards.id, invoices.cardId), isNull(cards.deletedAt)))
+    .where(
+      and(
+        inArray(invoices.id, invoiceIds),
+        eq(invoices.ownerId, ownerId),
+        isNull(invoices.deletedAt),
+      ),
+    )
+    .orderBy(invoices.referenceMonth)
+    .all();
+  for (const { invoice, activeCardId } of affected) {
+    if (
+      invoice.status === 'closed' ||
+      db
+        .select({ id: receivables.id })
+        .from(receivables)
+        .where(
+          and(
+            eq(receivables.invoiceId, invoice.id),
+            eq(receivables.ownerId, ownerId),
+            isNull(receivables.deletedAt),
+          ),
+        )
+        .get()
+    ) {
+      syncInvoiceReceivables(db, ownerId, invoice.id);
+    }
+    if (activeCardId && today > invoice.closingDate) recomputeCarry(db, ownerId, invoice.id, today);
+  }
 }
 
 export interface InvoiceSummary {
@@ -336,7 +436,7 @@ export function invoiceSummary(
     status,
     totalCents: balance.totalCents,
     paidCents: paid,
-    payableCents: balance.payableCents,
+    payableCents: invoicePayableCents(db, invoice, balance.payableCents),
     ownerCents: byPersonMap.get(self.id) ?? 0,
     byPerson: [...byPersonMap.entries()].map(([personId, amountCents]) => ({
       personId,
@@ -349,18 +449,35 @@ export function invoiceSummary(
   };
 }
 
-function nextInvoiceOf(db: Conn, ownerId: string, invoice: typeof invoices.$inferSelect) {
-  const card = getCard(db, ownerId, invoice.cardId);
-  const window = shiftInvoice(invoice, 1, { closingDay: card.closingDay, dueDay: card.dueDay });
-  return ensureInvoice(db, ownerId, card.id, window);
+function nextReferenceMonth(invoice: typeof invoices.$inferSelect): string {
+  return addMonths(`${invoice.referenceMonth}-01`, 1).slice(0, 7);
+}
+
+export function invoicePayableCents(
+  db: Conn,
+  invoice: typeof invoices.$inferSelect,
+  rawPayableCents: number,
+): number {
+  if (rawPayableCents === 0) return 0;
+  const next = invoiceOfMonth(db, invoice.ownerId, invoice.cardId, nextReferenceMonth(invoice));
+  const carriedForward = Math.max(0, next?.carriedBalanceCents ?? 0);
+  return Math.max(0, rawPayableCents - carriedForward);
 }
 
 /** Recalcula o saldo que passa para a fatura seguinte (pagamento parcial ou crédito). */
 export function recomputeCarry(db: Conn, ownerId: string, invoiceId: string, today: string): void {
   const s = invoiceSummary(db, ownerId, invoiceId, today);
   if (today <= s.invoice.closingDate) return;
-  const carry = s.totalCents < 0 ? s.totalCents : s.paidCents > 0 ? s.payableCents : 0;
-  const next = nextInvoiceOf(db, ownerId, s.invoice);
+  const rawPayable = Math.max(0, s.totalCents - s.paidCents);
+  const carry = s.totalCents < 0 ? s.totalCents : s.paidCents > 0 ? rawPayable : 0;
+  const card = getCard(db, ownerId, s.invoice.cardId);
+  const next = ensureInvoice(
+    db,
+    ownerId,
+    card.id,
+    invoiceForReference(nextReferenceMonth(s.invoice), card),
+  );
+  if (next.carriedBalanceCents === carry) return;
   db.update(invoices)
     .set({ carriedBalanceCents: carry, updatedAt: nowIso() })
     .where(eq(invoices.id, next.id))
@@ -391,8 +508,7 @@ export function closeInvoice(
 
 /**
  * Recalcula os recebíveis por pessoa de uma fatura a partir dos splits atuais.
- * Pessoas que deixaram de dever têm o recebível zerado (o histórico de
- * recebimentos é preservado). Não altera o status da fatura.
+ * Encerra cobranças removidas e mantém o histórico de valores recebidos.
  */
 export function syncInvoiceReceivables(
   tx: Conn,
@@ -406,7 +522,13 @@ export function syncInvoiceReceivables(
     tx
       .select()
       .from(transactions)
-      .where(and(eq(transactions.invoiceId, invoiceId), isNull(transactions.deletedAt)))
+      .where(
+        and(
+          eq(transactions.invoiceId, invoiceId),
+          eq(transactions.ownerId, ownerId),
+          isNull(transactions.deletedAt),
+        ),
+      )
       .all();
   const self = selfId ?? getSelfPerson(tx, ownerId).id;
   const txIds = rows.filter((t) => t.type !== 'invoice_payment').map((t) => t.id);
@@ -423,26 +545,31 @@ export function syncInvoiceReceivables(
   const existingRows = tx
     .select()
     .from(receivables)
-    .where(eq(receivables.invoiceId, invoiceId))
+    .where(and(eq(receivables.invoiceId, invoiceId), eq(receivables.ownerId, ownerId)))
     .all();
   const byPerson = new Map(existingRows.map((r) => [r.personId, r] as const));
   const targets = new Map(drafts.map((d) => [d.personId, d.amountCents] as const));
   for (const r of existingRows) if (!targets.has(r.personId)) targets.set(r.personId, 0);
-  for (const [personId, amountCents] of targets) {
+  for (const [personId, dueCents] of targets) {
     const existing = byPerson.get(personId);
     if (existing) {
-      if (existing.amountCents === amountCents) continue;
+      const amountCents = Math.max(dueCents, existing.receivedCents);
+      const updatedAt = nowIso();
+      const deletedAt = amountCents === 0 ? (existing.deletedAt ?? updatedAt) : null;
+      const status = receivableStatus(amountCents, existing.receivedCents);
+      if (
+        existing.amountCents === amountCents &&
+        existing.deletedAt === deletedAt &&
+        existing.status === status
+      )
+        continue;
       tx.update(receivables)
-        .set({
-          amountCents,
-          status: receivableStatus(amountCents, existing.receivedCents),
-          updatedAt: nowIso(),
-        })
+        .set({ amountCents, status, deletedAt, updatedAt })
         .where(eq(receivables.id, existing.id))
         .run();
-    } else if (amountCents !== 0) {
+    } else if (dueCents !== 0) {
       tx.insert(receivables)
-        .values({ id: newId(), ownerId, personId, invoiceId, amountCents })
+        .values({ id: newId(), ownerId, personId, invoiceId, amountCents: dueCents })
         .run();
     }
   }

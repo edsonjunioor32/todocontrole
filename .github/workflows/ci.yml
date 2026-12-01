@@ -22,6 +22,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Testar deploy e backup em ambiente sintético
+        run: |
+          bash deploy/tests/operations.sh
+          node --test deploy/tests/rollback-probe.test.cjs
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test

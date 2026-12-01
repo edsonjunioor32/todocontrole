@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { runDaily } from '../src/cron.ts';
+import cron from 'node-cron';
+import { describe, expect, it, vi } from 'vitest';
+import { runDaily, startCron } from '../src/cron.ts';
 import { createLogger } from '../src/lib/logger.ts';
 import { seed, setup } from './helpers.ts';
 
@@ -157,6 +158,206 @@ describe('metas', () => {
 });
 
 describe('recorrências', () => {
+  it('recusa rateios acima da estimativa ao criar e editar', async () => {
+    const ctx = await setup();
+    const s = await seed(ctx);
+    const input = {
+      description: 'Energia',
+      rule: { freq: 'monthly', day: 29 },
+      estimatedCents: 100,
+      accountId: s.itau.id,
+      startDate: '2026-11-01',
+    };
+    expect(
+      (
+        await ctx.call('POST', '/recurrences', {
+          ...input,
+          estimatedCents: 1,
+          splits: [
+            { personId: s.wife.id, percent: 75 },
+            { personId: s.mom.id, percent: 75 },
+          ],
+        })
+      ).status,
+    ).toBe(422);
+    const created = await ctx.call<R>('POST', '/recurrences', {
+      ...input,
+      splits: [{ personId: s.wife.id, amountCents: 80 }],
+    });
+    expect(created.status).toBe(201);
+    const path = `/recurrences/${created.body.data.id}`;
+    expect((await ctx.call('PATCH', path, { estimatedCents: 79 })).status).toBe(422);
+    expect(
+      (
+        await ctx.call('PATCH', path, {
+          splits: [
+            { personId: s.wife.id, amountCents: 80 },
+            { personId: s.mom.id, percent: 25 },
+          ],
+        })
+      ).status,
+    ).toBe(422);
+    expect((await ctx.call('GET', path)).body).toMatchObject({
+      data: { estimatedCents: 100, splits: [{ personId: s.wife.id, amountCents: 80 }] },
+    });
+  });
+
+  it('isola e reporta séries com falha, reverte geração parcial e mantém os avisos do cron', async () => {
+    const ctx = await setup();
+    const s = await seed(ctx);
+    const input = {
+      rule: { freq: 'monthly', day: 29 },
+      estimatedCents: 100,
+      accountId: s.itau.id,
+      startDate: '2026-11-01',
+    };
+    const broken = await ctx.call<R>('POST', '/recurrences', {
+      ...input,
+      description: 'Série com falha',
+    });
+    const malformed = await ctx.call<R>('POST', '/recurrences', {
+      ...input,
+      description: 'Série legada',
+    });
+    const healthy = await ctx.call<R>('POST', '/recurrences', {
+      ...input,
+      description: 'Série saudável',
+    });
+    ctx.sqlite.exec(`
+      CREATE TRIGGER fail_recurrence BEFORE INSERT ON transactions
+      WHEN NEW.description = 'Série com falha' AND NEW.date = '2026-12-29'
+      BEGIN SELECT RAISE(ABORT, 'falha de teste'); END;
+    `);
+    ctx.sqlite
+      .prepare("UPDATE recurrences SET splits_json = '{' WHERE id = ?")
+      .run(malformed.body.data.id);
+    ctx.sqlite
+      .prepare(
+        "INSERT INTO channel_connections (id, owner_id, channel, external_id, status, linked_at) VALUES ('rec-test', ?, 'telegram', '123', 'active', CURRENT_TIMESTAMP)",
+      )
+      .run(ctx.env.OWNER_ID);
+
+    const logger = createLogger({}, true);
+    const report = vi.spyOn(logger, 'error');
+    const schedule = vi.spyOn(cron, 'schedule').mockImplementation(cron.createTask);
+    vi.setSystemTime(new Date('2026-11-28T15:00:00Z'));
+    try {
+      const stop = startCron(ctx.db, ctx.env.OWNER_ID, logger, ctx.telegram);
+      try {
+        await schedule.mock.results[0]?.value.execute();
+      } finally {
+        stop();
+      }
+    } finally {
+      schedule.mockRestore();
+      vi.useRealTimers();
+    }
+    expect(ctx.telegram.last()?.text).toContain('Amanhã vence: Série saudável');
+    expect(report).toHaveBeenCalledWith(
+      'cron.recurrence_failed',
+      expect.objectContaining({ recurrenceId: broken.body.data.id }),
+    );
+    const run = await ctx.call('POST', '/recurrences/run');
+    expect(run.status).toBe(200);
+    expect(run.body).toMatchObject({
+      data: {
+        created: 0,
+        failures: expect.arrayContaining([
+          expect.objectContaining({ recurrenceId: broken.body.data.id }),
+          expect.objectContaining({ recurrenceId: malformed.body.data.id }),
+        ]),
+      },
+    });
+    const { body } = await ctx.call<{ data: Tx[] }>('GET', '/transactions');
+    expect(body.data).toHaveLength(2);
+    expect(body.data.every((row) => row.recurrenceId === healthy.body.data.id)).toBe(true);
+    expect((await ctx.call('GET', `/recurrences/${broken.body.data.id}`)).body).toMatchObject({
+      data: { lastGenerated: null },
+    });
+  });
+
+  it('reconcilia dia e fim das estimativas futuras e preserva lançamento confirmado', async () => {
+    const ctx = await setup();
+    const s = await seed(ctx);
+    const { body } = await ctx.call<R>('POST', '/recurrences', {
+      description: 'Aluguel',
+      rule: { freq: 'monthly', day: 29 },
+      estimatedCents: 100,
+      accountId: s.itau.id,
+      startDate: '2026-11-01',
+    });
+    const path = `/recurrences/${body.data.id}`;
+    await ctx.call('POST', '/recurrences/run');
+    const list = async () =>
+      (await ctx.call<{ data: Tx[] }>('GET', '/transactions')).body.data
+        .filter((row) => row.recurrenceId === body.data.id)
+        .sort((a, b) => a.date.localeCompare(b.date));
+    const [first, second] = await list();
+    expect(
+      (await ctx.call('POST', `/transactions/${first!.id}/confirm`, { amountCents: 120 })).status,
+    ).toBe(200);
+    expect((await ctx.call('PATCH', path, { rule: { freq: 'monthly', day: 28 } })).status).toBe(
+      200,
+    );
+    expect(await list()).toMatchObject([
+      { id: first!.id, date: '2026-11-29', estimated: false, amountCents: 120 },
+      { date: '2026-12-28', estimated: true },
+    ]);
+    expect((await ctx.call('PATCH', path, { endDate: '2026-12-01' })).status).toBe(200);
+    await ctx.call('POST', '/recurrences/run');
+    expect((await list()).map((row) => row.id)).toEqual([first!.id]);
+    expect(
+      (await ctx.call('PATCH', path, { rule: { freq: 'monthly', day: 29 }, endDate: null })).status,
+    ).toBe(200);
+    expect((await list()).map((row) => row.date)).toEqual(['2026-11-29', '2026-12-29']);
+    expect((await list())[1]?.id).not.toBe(second!.id);
+  });
+
+  it('exige escopo de exclusão, mantém a ocorrência excluída fora da série e encerra as seguintes', async () => {
+    const ctx = await setup();
+    const s = await seed(ctx);
+    const { body } = await ctx.call<R>('POST', '/recurrences', {
+      description: 'Feira',
+      rule: { freq: 'weekly', day: 0 },
+      estimatedCents: 100,
+      accountId: s.itau.id,
+      startDate: '2026-11-29',
+    });
+    const path = `/recurrences/${body.data.id}`;
+    await ctx.call('POST', '/recurrences/run');
+    const list = async () =>
+      (await ctx.call<{ data: Tx[] }>('GET', '/transactions')).body.data.sort((a, b) =>
+        a.date.localeCompare(b.date),
+      );
+    const [earlier, deleted, cutoff, confirmed] = await list();
+    expect(
+      (await ctx.call('POST', `/transactions/${confirmed!.id}/confirm`, { amountCents: 120 }))
+        .status,
+    ).toBe(200);
+    const single = `${path}/occurrences/${deleted!.id}`;
+    expect(
+      (
+        await ctx.raw(`/api${single}`, {
+          method: 'DELETE',
+          headers: { authorization: `Bearer ${ctx.token}` },
+        })
+      ).status,
+    ).toBe(422);
+    expect((await ctx.call('DELETE', `${single}?scope=this`)).status).toBe(200);
+    await ctx.call('POST', '/recurrences/run');
+    expect((await list()).some((row) => row.id === deleted!.id)).toBe(false);
+
+    expect(
+      (await ctx.call('DELETE', `${path}/occurrences/${cutoff!.id}?scope=following`)).status,
+    ).toBe(200);
+    expect((await ctx.call('GET', path)).body).toMatchObject({ data: { endDate: '2026-12-12' } });
+    await ctx.call('POST', '/recurrences/run');
+    expect((await list()).map((row) => row.id)).toEqual([earlier!.id, confirmed!.id]);
+    expect((await ctx.call('DELETE', path)).status).toBe(204);
+    await ctx.call('POST', '/recurrences/run');
+    expect((await list()).map((row) => row.id)).toEqual([confirmed!.id]);
+  });
+
   it('CRUD, geração idempotente de pendentes e confirmação do valor real', async () => {
     const ctx = await setup();
     const s = await seed(ctx);

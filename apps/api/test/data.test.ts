@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { seed, setup } from './helpers.ts';
 
 type Backup = { app: string; version: number; exportedAt: string; data: Record<string, unknown[]> };
@@ -25,7 +25,7 @@ describe('exportação e restauração', () => {
     });
     await ctx.call('POST', '/goals', { name: 'Viagem', targetCents: 1000 });
     const exp = await ctx.call<Backup>('GET', '/export');
-    expect(exp.body).toMatchObject({ app: 'todocontrole', version: 2 });
+    expect(exp.body).toMatchObject({ app: 'todocontrole', version: 2, schema: 1 });
     expect(exp.body.data.transactions).toHaveLength(1);
     expect(exp.body.data.transactionSplits).toHaveLength(2);
     expect(exp.body.data.goals).toHaveLength(1);
@@ -43,6 +43,8 @@ describe('exportação e restauração', () => {
     expect(text).toContain('123,45');
 
     const other = await setup();
+    await seed(other);
+    const before = (await other.call<Backup>('GET', '/export')).body.data;
     expect(
       (await other.call('POST', '/import/backup', { mode: 'replace', backup: exp.body })).status,
     ).toBe(422);
@@ -68,7 +70,7 @@ describe('exportação e restauração', () => {
         })
       ).status,
     ).toBe(422);
-    expect((await other.call<{ data: unknown[] }>('GET', '/cards')).body.data).toHaveLength(0);
+    expect((await other.call<Backup>('GET', '/export')).body.data).toEqual(before);
 
     const ok = await other.call<{ data: { inserted: Record<string, number> } }>(
       'POST',
@@ -90,9 +92,123 @@ describe('exportação e restauração', () => {
     );
     expect(merge.body.data.inserted.transactions).toBe(0);
   });
+
+  it.each(['accounts', 'transactionSplits', 'settings'])(
+    'recusa replace sem a seção %s antes de escrever no banco',
+    async (section) => {
+      const ctx = await setup();
+      const s = await seed(ctx);
+      await ctx.call('POST', '/transactions', {
+        type: 'expense',
+        description: 'Lançamento a preservar',
+        amountCents: 100,
+        date: '2026-11-10',
+        accountId: s.itau.id,
+      });
+      const { body: before } = await ctx.call<Backup>('GET', '/export');
+      const incomplete = structuredClone(before);
+      delete incomplete.data[section];
+      const transaction = vi.spyOn(ctx.db, 'transaction');
+
+      const result = await ctx.call('POST', '/import/backup', {
+        mode: 'replace',
+        confirm: 'SUBSTITUIR TUDO',
+        backup: incomplete,
+      });
+
+      expect(result.status).toBe(422);
+      expect(JSON.stringify(result.body)).toContain(section);
+      expect(transaction).not.toHaveBeenCalled();
+      transaction.mockRestore();
+      expect((await ctx.call<Backup>('GET', '/export')).body.data).toEqual(before.data);
+    },
+  );
+
+  it('aceita merge parcial deliberado e preserva as seções omitidas', async () => {
+    const ctx = await setup();
+    await seed(ctx);
+    const { body: before } = await ctx.call<Backup>('GET', '/export');
+    const source = await setup();
+    await source.call('POST', '/goals', { name: 'Viagem', targetCents: 1000 });
+    const { body: exported } = await source.call<Backup>('GET', '/export');
+    const result = await ctx.call('POST', '/import/backup', {
+      mode: 'merge',
+      backup: { ...exported, data: { goals: exported.data.goals } },
+    });
+
+    expect(result.status).toBe(200);
+    const { body: after } = await ctx.call<Backup>('GET', '/export');
+    expect(after.data).toEqual({
+      ...before.data,
+      goals: [expect.objectContaining({ name: 'Viagem', targetCents: 1000 })],
+    });
+  });
 });
 
 describe('importação de extratos', () => {
+  it('mantém FITIDs distintos com os mesmos dados em importações sobrepostas', async () => {
+    const ctx = await setup();
+    const s = await seed(ctx);
+    const statement = (ids: string[]) =>
+      `<OFX>${ids
+        .map((id) => `<STMTTRN><DTPOSTED>20261105<TRNAMT>-50.00<FITID>${id}<MEMO>Padaria</STMTTRN>`)
+        .join('')}</OFX>`;
+    const path = '/import/statement';
+    const first = await ctx.call('POST', path, {
+      content: statement(['A']),
+      accountId: s.itau.id,
+      dryRun: false,
+    });
+    expect(first.body).toMatchObject({ data: { created: 1 } });
+
+    const next = { content: statement(['B', 'A', 'B']), accountId: s.itau.id };
+    const preview = await ctx.call('POST', path, next);
+    expect(preview.body).toMatchObject({
+      data: {
+        toImport: 1,
+        duplicates: 2,
+        rows: [
+          { fitId: 'B', duplicate: false, reason: null },
+          { fitId: 'A', duplicate: true, reason: 'fitid' },
+          { fitId: 'B', duplicate: true, reason: 'fitid' },
+        ],
+      },
+    });
+    const saved = await ctx.call('POST', path, { ...next, dryRun: false });
+    expect(saved.body).toMatchObject({ data: { created: 1, duplicates: 2 } });
+    const replay = await ctx.call('POST', path, { ...next, dryRun: false });
+    expect(replay.body).toMatchObject({ data: { created: 0, duplicates: 3 } });
+    const otherTarget = await ctx.call('POST', path, {
+      content: next.content,
+      cardId: s.nubank.id,
+    });
+    expect(otherTarget.body).toMatchObject({ data: { toImport: 2, duplicates: 1 } });
+    const changed = await ctx.call('POST', path, {
+      content: statement(['A']).replace('20261105', '20261106'),
+      accountId: s.itau.id,
+    });
+    expect(changed.body).toMatchObject({ data: { toImport: 0, duplicates: 1 } });
+  });
+
+  it('mantém a deduplicação por ocorrência no OFX sem FITID', async () => {
+    const ctx = await setup();
+    const s = await seed(ctx);
+    const row = '<STMTTRN><DTPOSTED>20261105<TRNAMT>-50.00<MEMO>Padaria</STMTTRN>';
+    const input = { content: `<OFX>${row}${row}</OFX>`, accountId: s.itau.id, dryRun: false };
+    await ctx.call('POST', '/transactions', {
+      type: 'expense',
+      description: 'Padaria',
+      amountCents: 5000,
+      date: '2026-11-05',
+      accountId: s.itau.id,
+    });
+
+    const saved = await ctx.call('POST', '/import/statement', input);
+    expect(saved.body).toMatchObject({ data: { created: 1, duplicates: 1 } });
+    const replay = await ctx.call('POST', '/import/statement', input);
+    expect(replay.body).toMatchObject({ data: { created: 0, duplicates: 2 } });
+  });
+
   it('OFX em conta: dryRun, gravação e deduplicação por FITID e hash', async () => {
     const ctx = await setup();
     const s = await seed(ctx);
@@ -220,6 +336,57 @@ describe('importação de extratos', () => {
     expect(invoices.body.data.find((i) => i.invoice.referenceMonth === '2026-12')).toMatchObject({
       totalCents: 18841,
     });
+  });
+
+  it('Ourocard prevê o remanejamento e mantém o ID do lançamento confirmado', async () => {
+    const ctx = await setup();
+    const { nubank, mercado } = await seed(ctx);
+    const path = '/import/statement';
+    const old = await ctx.call('POST', path, {
+      content: 'Data;Descrição;Valor\n12/11/2026;Padaria;-50,00',
+      cardId: nubank.id,
+      invoiceReferenceMonth: '2026-11',
+      dryRun: false,
+    });
+    expect(old.body).toMatchObject({ data: { created: 1 } });
+    const exported = async () => (await ctx.call<Backup>('GET', '/export')).body.data;
+    const before = await exported();
+    const input = {
+      content: `Vencimento 01/12/2026
+Fatura fechada em 17/11/2026
+Saldo fatura anterior R$ 0,00
+Lançamentos nesta fatura
+12/11 Padaria R$ 50,00
+Total da Fatura R$ 50,00`,
+      format: 'ourocard',
+      cardId: nubank.id,
+      categoryId: mercado.id,
+    };
+    const preview = await ctx.call('POST', path, input);
+    expect(preview.body).toMatchObject({
+      data: { toImport: 1, corrected: 0, rows: [{ duplicate: false, reason: 'invoice' }] },
+    });
+    expect(await exported()).toEqual(before);
+
+    const saved = await ctx.call('POST', path, { ...input, dryRun: false });
+    expect(saved.body).toMatchObject({ data: { created: 0, corrected: 1 } });
+    const after = await exported();
+    const afterInvoices = after.invoices ?? [];
+    const afterTransactions = after.transactions ?? [];
+    const beforeTransactions = before.transactions ?? [];
+    const restoredDecember = afterInvoices.find(
+      (invoice) => (invoice as { referenceMonth: string }).referenceMonth === '2026-12',
+    ) as { id: string } | undefined;
+    expect(restoredDecember).toBeDefined();
+    expect(afterTransactions).toHaveLength(1);
+    expect(afterTransactions[0]).toMatchObject({
+      id: (beforeTransactions[0] as { id: string }).id,
+      invoiceId: restoredDecember?.id,
+      categoryId: mercado.id,
+    });
+    expect(after.transactionSplits).toEqual(before.transactionSplits);
+    const replay = await ctx.call('POST', path, { ...input, dryRun: false });
+    expect(replay.body).toMatchObject({ data: { created: 0, corrected: 0, duplicates: 1 } });
   });
 });
 

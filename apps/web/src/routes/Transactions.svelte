@@ -23,21 +23,28 @@
   let creating = $state(false);
   let deleting = $state<Transaction | null>(null);
   let actionError = $state<string | null>(null);
+  let loadRequest = 0;
 
   async function load() {
+    const request = ++loadRequest;
+    const requestedMonth = month;
+    const requestedCard = cardId;
+    const isCurrent = () =>
+      request === loadRequest && month === requestedMonth && cardId === requestedCard;
     loading = true;
     error = null;
     try {
       const [r, t] = await Promise.all([
         refs ? Promise.resolve(refs) : loadRefs(api),
-        api.transactions.list({ month: month || undefined, cardId: cardId || undefined }),
+        api.transactions.list({ month: requestedMonth || undefined, cardId: requestedCard || undefined }),
       ]);
+      if (!isCurrent()) return;
       refs = r;
       txs = t;
     } catch (err) {
-      error = errorMessage(err);
+      if (isCurrent()) error = errorMessage(err);
     } finally {
-      loading = false;
+      if (isCurrent()) loading = false;
     }
   }
 
@@ -45,6 +52,9 @@
     void month;
     void cardId;
     untrack(() => void load());
+    return () => {
+      loadRequest++;
+    };
   });
 
   type KindFilter = 'all' | 'expense' | 'income' | 'pending';
@@ -107,7 +117,9 @@
     <div class="section-heading">
       <div>
         <h2 id="tx-list-title">Extrato de Lançamentos</h2>
-        <p>{visible.length} {visible.length === 1 ? 'resultado encontrado' : 'resultados encontrados'} em {month}</p>
+        {#if !loading && !error}
+          <p>{visible.length} {visible.length === 1 ? 'resultado encontrado' : 'resultados encontrados'} em {month}</p>
+        {/if}
       </div>
       <button type="button" class="button primary" onclick={() => (creating = true)} disabled={!refs}>
         <Icon name="plus" size={16} /> Novo Lançamento

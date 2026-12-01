@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy da API na VPS com backup prévio, healthcheck e rollback automático.
-# Uso (na VPS, a partir da raiz do repo, ex. ~/todocontrole):
-#   ./deploy/deploy.sh "$(git rev-parse --short HEAD)"
+# Uso na VPS, a partir da raiz do checkout:
+#   bash deploy/deploy.sh "$(git rev-parse --short HEAD)"
 set -euo pipefail
 
 if [ $# -ne 1 ] || ! [[ "$1" =~ ^[0-9a-f]{7,40}$ ]]; then
@@ -15,6 +15,7 @@ COMPOSE_FILE="deploy/docker-compose.yml"
 SERVICE="todocontrole-api"
 CONTAINER="todocontrole-api"
 IMAGE_REPO="todocontrole-api"
+DATA_VOLUME="todocontrole-data"
 LAST_GOOD_FILE="deploy/.last-good-tag"
 BACKUP_SCRIPT="${BACKUP_SCRIPT:-/opt/todocontrole/deploy/backup.sh}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-60}"
@@ -37,8 +38,36 @@ wait_healthy() {
   return 1
 }
 
+# O SQLite Online Backup inclui o WAL sem parar a API. Só o processo que
+# copia o banco recebe o volume de origem, sempre em modo somente leitura.
+check_rollback() (
+  local scratch="todocontrole-rollback-check-$$-$RANDOM-$RANDOM"
+  local -a sandbox=(--network none --read-only --tmpfs /tmp --cap-drop ALL
+                    --security-opt no-new-privileges
+                    --mount "type=volume,src=$scratch,dst=/data")
+  local probe="deploy/rollback-probe.cjs"
+  docker volume create "$scratch" > /dev/null || exit 1
+  trap 'docker volume rm "$scratch" > /dev/null || log "AVISO: falha ao remover $scratch"' EXIT
+
+  docker run --rm "${sandbox[@]}" -i \
+    --mount "type=volume,src=$DATA_VOLUME,dst=/source,readonly" \
+    "$PREV_IMAGE" node - snapshot /source/todocontrole.db /data/todocontrole.db < "$probe" || exit 1
+  docker run --rm "${sandbox[@]}" -i \
+    "$IMAGE_REPO:$NEW_TAG" node - candidate /data/todocontrole.db "$scratch" "$HEALTH_TIMEOUT" < "$probe" || exit 1
+  docker run --rm "${sandbox[@]}" -i \
+    "$PREV_IMAGE" node - previous /data/todocontrole.db "$scratch" "$HEALTH_TIMEOUT" < "$probe"
+)
+
 PREV_TAG=""
 [ -f "$LAST_GOOD_FILE" ] && PREV_TAG="$(tr -d '[:space:]' < "$LAST_GOOD_FILE")"
+PREV_IMAGE=""
+if [[ "$PREV_TAG" =~ ^[0-9a-f]{7,40}$ ]]; then
+  PREV_IMAGE="$(docker image inspect -f '{{.Id}}' "$IMAGE_REPO:$PREV_TAG" 2>/dev/null || true)"
+fi
+if [ -z "$PREV_IMAGE" ]; then
+  PREV_TAG=latest
+  PREV_IMAGE="$(docker inspect -f '{{.Image}}' "$CONTAINER" 2>/dev/null || true)"
+fi
 
 # 0. reinstala o backup.sh usado pelo cron (idempotente; só copia se mudou)
 if ! cmp -s deploy/backup.sh "$BACKUP_SCRIPT"; then
@@ -51,32 +80,56 @@ if ! cmp -s deploy/backup.sh "$BACKUP_SCRIPT"; then
 fi
 
 # 1. backup antes de qualquer mudança (migrações só avançam)
-if docker volume inspect todocontrole-data > /dev/null 2>&1; then
+HAS_DATA=false
+if docker volume inspect "$DATA_VOLUME" > /dev/null 2>&1; then
+  HAS_DATA=true
+  if [ -z "$PREV_IMAGE" ]; then
+    log "ERRO: volume existente sem imagem anterior identificável para testar o rollback"
+    exit 1
+  fi
   log "backup: $BACKUP_SCRIPT"
   sudo "$BACKUP_SCRIPT"
 else
   log "volume ainda não existe (primeiro deploy); pulando backup"
 fi
 
-# 2. build com a tag do commit + latest
-log "build $IMAGE_REPO:$NEW_TAG"
-IMAGE_TAG="$NEW_TAG" compose build
-docker tag "$IMAGE_REPO:$NEW_TAG" "$IMAGE_REPO:latest"
+# 2. build com a tag do commit e ensaio de rollback em uma cópia descartável.
+if [ "$NEW_TAG" = "$PREV_TAG" ] && [ -n "$PREV_IMAGE" ]; then
+  log "reutilizando a imagem já validada $IMAGE_REPO:$NEW_TAG"
+else
+  log "build $IMAGE_REPO:$NEW_TAG"
+  IMAGE_TAG="$NEW_TAG" compose build
+fi
+if "$HAS_DATA"; then
+  log "testando migração e rollback em cópia descartável"
+  if ! check_rollback; then
+    log "ERRO: ensaio de rollback falhou; API atual permanece em serviço"
+    exit 1
+  fi
+fi
 
 # 3. sobe e espera healthy
 log "subindo $NEW_TAG"
-IMAGE_TAG="$NEW_TAG" compose up -d --no-build "$SERVICE"
-if ! wait_healthy; then
-  log "ERRO: $NEW_TAG não ficou healthy em ${HEALTH_TIMEOUT}s"
+deploy_ok=false
+if IMAGE_TAG="$NEW_TAG" compose up -d --no-build "$SERVICE"; then
+  if wait_healthy; then
+    deploy_ok=true
+  else
+    log "ERRO: $NEW_TAG não ficou healthy em ${HEALTH_TIMEOUT}s"
+  fi
+else
+  log "ERRO: compose up falhou para $NEW_TAG"
+fi
+if [ "$deploy_ok" = false ]; then
   docker logs --tail 50 "$CONTAINER" >&2 || true
-  if [ -n "$PREV_TAG" ] && docker image inspect "$IMAGE_REPO:$PREV_TAG" > /dev/null 2>&1; then
+  if [ -n "$PREV_IMAGE" ]; then
     log "rollback para $PREV_TAG"
-    docker tag "$IMAGE_REPO:$PREV_TAG" "$IMAGE_REPO:latest"
-    IMAGE_TAG="$PREV_TAG" compose up -d --no-build "$SERVICE"
-    if wait_healthy; then
-      log "rollback ok ($PREV_TAG). Se o esquema mudou, restaure o backup."
+    if docker tag "$PREV_IMAGE" "$IMAGE_REPO:$PREV_TAG" &&
+      IMAGE_TAG="$PREV_TAG" compose up -d --no-build "$SERVICE" &&
+      wait_healthy; then
+      log "rollback ok ($PREV_TAG); banco ativo preservado"
     else
-      log "ERRO: rollback para $PREV_TAG também não ficou healthy"
+      log "ERRO: rollback para $PREV_TAG falhou; banco ativo preservado para diagnóstico"
     fi
   else
     log "sem tag anterior válida em $LAST_GOOD_FILE; rollback impossível"
@@ -85,6 +138,7 @@ if ! wait_healthy; then
 fi
 
 # 4. sucesso: registra tag e limpa
+docker tag "$IMAGE_REPO:$NEW_TAG" "$IMAGE_REPO:latest"
 echo "$NEW_TAG" > "$LAST_GOOD_FILE"
 log "deploy ok: $NEW_TAG"
 

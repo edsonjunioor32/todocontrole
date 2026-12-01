@@ -82,6 +82,7 @@ export interface ApiOptions {
 }
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+type RequestOptions = { auth?: boolean; idempotencyKey?: string };
 type Crud<T, I> = {
   list(): Promise<T[]>;
   create(input: I): Promise<T>;
@@ -118,9 +119,15 @@ export function createApi(opts: ApiOptions) {
   const base = opts.baseUrl.replace(/\/+$/, '');
   const doFetch = opts.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
 
-  async function send(method: Method, path: string, body?: unknown, auth = true) {
+  async function send(
+    method: Method,
+    path: string,
+    body?: unknown,
+    { auth = true, idempotencyKey }: RequestOptions = {},
+  ) {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers['content-type'] = 'application/json';
+    if (idempotencyKey !== undefined) headers['Idempotency-Key'] = idempotencyKey;
     const token = opts.tokens.get();
     if (auth && token) headers.authorization = `Bearer ${token}`;
     let res: Response;
@@ -142,8 +149,13 @@ export function createApi(opts: ApiOptions) {
     return res;
   }
 
-  async function request<T>(method: Method, path: string, body?: unknown, auth = true): Promise<T> {
-    const res = await send(method, path, body, auth);
+  async function request<T>(
+    method: Method,
+    path: string,
+    body?: unknown,
+    options?: RequestOptions,
+  ): Promise<T> {
+    const res = await send(method, path, body, options);
     if (res.status === 204) return undefined as T;
     const json = (await res.json().catch(() => null)) as
       ({ data?: T; error?: string } & Record<string, unknown>) | null;
@@ -183,7 +195,7 @@ export function createApi(opts: ApiOptions) {
         'POST',
         '/api/auth/login',
         { password },
-        false,
+        { auth: false },
       );
       opts.tokens.set(r.token);
     },
@@ -280,8 +292,14 @@ export function createApi(opts: ApiOptions) {
         request<InvoiceDetail>('PATCH', `/api/invoices/${encodeURIComponent(id)}`, p),
       close: (id: string) =>
         request<unknown>('POST', `/api/invoices/${encodeURIComponent(id)}/close`),
-      pay: (id: string, p: { amountCents: number; accountId: string; date?: string }) =>
-        request<InvoiceDetail>('POST', `/api/invoices/${encodeURIComponent(id)}/payments`, p),
+      pay: (
+        id: string,
+        p: { amountCents: number; accountId: string; date?: string },
+        idempotencyKey?: string,
+      ) =>
+        request<InvoiceDetail>('POST', `/api/invoices/${encodeURIComponent(id)}/payments`, p, {
+          idempotencyKey,
+        }),
       billing: (id: string, personId: string) =>
         request<{ text: string }>(
           'GET',
@@ -292,8 +310,14 @@ export function createApi(opts: ApiOptions) {
     receivables: {
       list: (personId?: string) =>
         request<Receivable[]>('GET', `/api/receivables${q({ personId })}`),
-      pay: (id: string, p: { amountCents: number; date: string; accountId?: string }) =>
-        request<Receivable>('POST', `/api/receivables/${encodeURIComponent(id)}/payments`, p),
+      pay: (
+        id: string,
+        p: { amountCents: number; date: string; accountId?: string },
+        idempotencyKey?: string,
+      ) =>
+        request<Receivable>('POST', `/api/receivables/${encodeURIComponent(id)}/payments`, p, {
+          idempotencyKey,
+        }),
     },
 
     telegram: {

@@ -21,7 +21,7 @@ import {
   receivables,
   transactions,
 } from '../db/schema.ts';
-import { audit, HttpError, newId, nowIso } from '../lib/util.ts';
+import { audit, HttpError, nowIso } from '../lib/util.ts';
 import {
   closeInvoice,
   createTransaction,
@@ -30,6 +30,7 @@ import {
   insertSplits,
   invoiceSummary,
   recomputeCarry,
+  resolvePaymentId,
   softDeleteTransactions,
   splitsOf,
   syncInvoiceReceivables,
@@ -262,7 +263,7 @@ export function transactionRoutes(db: DB, now: () => Date = () => new Date()): A
         .all();
       ids = group.map((g) => g.id);
     }
-    db.transaction((tx) => softDeleteTransactions(tx, ownerId, ids, 'web'));
+    db.transaction((tx) => softDeleteTransactions(tx, ownerId, ids, 'web', toSaoPauloDate(now())));
     return c.json({ data: { deleted: ids.length } });
   });
 
@@ -334,44 +335,48 @@ export function invoiceRoutes(db: DB, now: () => Date): App {
   /** Pagamento de fatura é transferência (conta → cartão), não despesa. */
   app.post('/:id/payments', async (c) => {
     const ownerId = c.get('ownerId');
-    const s = invoiceSummary(db, ownerId, c.req.param('id'), today());
+    const invoiceId = c.req.param('id');
     const p = await parseBody(c, Pay);
-    const acc = db
-      .select()
-      .from(accounts)
-      .where(
-        and(
-          eq(accounts.id, p.accountId),
-          eq(accounts.ownerId, ownerId),
-          isNull(accounts.deletedAt),
-        ),
-      )
-      .get();
-    if (!acc) throw new HttpError(404, 'conta não encontrada');
-    const card = getCard(db, ownerId, s.invoice.cardId);
-    const id = newId();
-    db.transaction((tx) => {
-      tx.insert(transactions)
-        .values({
-          id,
-          ownerId,
-          type: 'invoice_payment',
-          description: `Pagamento fatura ${card.name} ${s.invoice.referenceMonth}`,
+    const key = c.req.header('Idempotency-Key');
+    const date = today();
+    const data = db.transaction(
+      (tx) => {
+        const s = invoiceSummary(tx, ownerId, invoiceId, date);
+        const { id, replay } = resolvePaymentId(tx, transactions, ownerId, invoiceId, key, {
           amountCents: p.amountCents,
-          date: p.date ?? today(),
-          accountId: acc.id,
-          cardId: card.id,
-          invoiceId: s.invoice.id,
-          status: 'paid',
-          source: 'app',
-        })
-        .run();
-      recomputeCarry(tx, ownerId, s.invoice.id, today());
-      audit(tx, ownerId, 'web', 'invoices', s.invoice.id, 'payment', undefined, {
-        amountCents: p.amountCents,
-      });
-    });
-    return c.json({ data: invoiceSummary(db, ownerId, s.invoice.id, today()) }, 201);
+          accountId: p.accountId,
+          date: p.date,
+        });
+        if (replay) return s;
+        assertPaymentAccount(tx, ownerId, p.accountId);
+        if (p.amountCents > s.payableCents) {
+          throw new HttpError(422, 'pagamento maior que o saldo devido da fatura');
+        }
+        const card = getCard(tx, ownerId, s.invoice.cardId);
+        tx.insert(transactions)
+          .values({
+            id,
+            ownerId,
+            type: 'invoice_payment',
+            description: `Pagamento fatura ${card.name} ${s.invoice.referenceMonth}`,
+            amountCents: p.amountCents,
+            date: p.date ?? date,
+            accountId: p.accountId,
+            cardId: card.id,
+            invoiceId: s.invoice.id,
+            status: 'paid',
+            source: 'app',
+          })
+          .run();
+        recomputeCarry(tx, ownerId, s.invoice.id, date);
+        audit(tx, ownerId, 'web', 'invoices', s.invoice.id, 'payment', undefined, {
+          amountCents: p.amountCents,
+        });
+        return invoiceSummary(tx, ownerId, invoiceId, date);
+      },
+      { behavior: 'immediate' },
+    );
+    return c.json({ data }, 201);
   });
 
   app.get('/:id/billing/:personId', (c) => {
@@ -433,44 +438,71 @@ export function receivableRoutes(db: DB): App {
   /** Recebimento é reembolso, não receita. */
   app.post('/:id/payments', async (c) => {
     const ownerId = c.get('ownerId');
-    const r = db
-      .select()
-      .from(receivables)
-      .where(
-        and(
-          eq(receivables.id, c.req.param('id')),
-          eq(receivables.ownerId, ownerId),
-          isNull(receivables.deletedAt),
-        ),
-      )
-      .get();
-    if (!r) throw new HttpError(404, 'recebível não encontrado');
+    const receivableId = c.req.param('id');
     const p = await parseBody(c, Payment);
-    let next;
-    try {
-      next = applyReceivablePayment(r, p.amountCents);
-    } catch (err) {
-      throw new HttpError(422, err instanceof Error ? err.message : 'pagamento inválido');
-    }
-    db.transaction((tx) => {
-      tx.insert(receivablePayments)
-        .values({
-          id: newId(),
-          ownerId,
-          receivableId: r.id,
+    const key = c.req.header('Idempotency-Key');
+    const data = db.transaction(
+      (tx) => {
+        const r = tx
+          .select()
+          .from(receivables)
+          .where(
+            and(
+              eq(receivables.id, receivableId),
+              eq(receivables.ownerId, ownerId),
+              isNull(receivables.deletedAt),
+            ),
+          )
+          .get();
+        if (!r) throw new HttpError(404, 'recebível não encontrado');
+        const { id, replay } = resolvePaymentId(tx, receivablePayments, ownerId, r.id, key, {
           amountCents: p.amountCents,
           date: p.date,
-          accountId: p.accountId ?? null,
-        })
-        .run();
-      tx.update(receivables)
-        .set({ ...next, updatedAt: nowIso() })
-        .where(eq(receivables.id, r.id))
-        .run();
-      audit(tx, ownerId, 'web', 'receivables', r.id, 'payment', r, next);
-    });
-    return c.json({ data: { ...r, ...next } }, 201);
+          accountId: p.accountId,
+        });
+        if (replay) return r;
+        if (p.accountId !== undefined) assertPaymentAccount(tx, ownerId, p.accountId);
+        let next;
+        try {
+          next = applyReceivablePayment(r, p.amountCents);
+        } catch (err) {
+          if (!(err instanceof RangeError)) throw err;
+          throw new HttpError(422, err.message);
+        }
+        tx.insert(receivablePayments)
+          .values({
+            id,
+            ownerId,
+            receivableId: r.id,
+            amountCents: p.amountCents,
+            date: p.date,
+            accountId: p.accountId ?? null,
+          })
+          .run();
+        const updated = tx
+          .update(receivables)
+          .set({ ...next, updatedAt: nowIso() })
+          .where(eq(receivables.id, r.id))
+          .returning()
+          .get();
+        audit(tx, ownerId, 'web', 'receivables', r.id, 'payment', r, next);
+        return updated;
+      },
+      { behavior: 'immediate' },
+    );
+    return c.json({ data }, 201);
   });
 
   return app;
+}
+
+function assertPaymentAccount(db: Pick<DB, 'select'>, ownerId: string, accountId: string): void {
+  const account = db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(
+      and(eq(accounts.id, accountId), eq(accounts.ownerId, ownerId), isNull(accounts.deletedAt)),
+    )
+    .get();
+  if (!account) throw new HttpError(404, 'conta não encontrada');
 }

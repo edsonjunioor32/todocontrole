@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from '../components/Icon.svelte';
   import Topbar from '../components/Topbar.svelte';
-  import { untrack } from 'svelte';
+  import { onMount } from 'svelte';
   import { parseMoney } from '@todocontrole/core';
   import Logo from '../components/Logo.svelte';
   import Status from '../components/Status.svelte';
@@ -17,6 +17,7 @@
     today,
     TYPE_LABEL,
   } from '../lib/format.ts';
+  import { createPaymentSubmitter } from '../lib/payment-attempts.ts';
   import { loadRefs, nameOf, type Refs } from '../lib/refs.ts';
   import type { InvoiceDetail, InvoiceSummary } from '../lib/types.ts';
 
@@ -37,7 +38,15 @@
   let payAmount = $state('');
   let payAccount = $state('');
   let payDate = $state(today());
-  let billing = $state<{ personId: string; text: string } | null>(null);
+  let paymentPending = $state(false);
+  type BillingSummary = { personId: string; text: string };
+  let billing = $state<BillingSummary | null>(null);
+  const submitPayment = createPaymentSubmitter(api.invoices.pay);
+
+  let listRequest = 0;
+  let detailRequest = 0;
+  let billingRequest = 0;
+  let selectionVersion = 0;
 
   function invoiceOrder(a: InvoiceSummary, b: InvoiceSummary): number {
     return (
@@ -62,40 +71,47 @@
   }
 
   async function loadList() {
+    const request = ++listRequest;
     loading = true;
     error = null;
     try {
       if (!refs) {
-        refs = await loadRefs(api);
-        cardId = cardId || refs.cards[0]?.id || '';
+        const loadedRefs = await loadRefs(api);
+        if (request !== listRequest) return;
+        refs = loadedRefs;
+        cardId = refs.cards[0]?.id ?? '';
         payAccount = refs.accounts[0]?.id ?? '';
       }
-      list = cardId ? await api.invoices.list(cardId) : [];
+      const invoices = cardId ? await api.invoices.list(cardId) : [];
+      if (request !== listRequest) return;
+      list = invoices;
       if (!list.some((i) => i.invoice.id === selectedId)) {
-        selectedId = defaultInvoiceId(list, currentMonth());
+        selectInvoice(defaultInvoiceId(list, currentMonth()));
       }
     } catch (err) {
-      error = errorMessage(err);
+      if (request === listRequest) error = errorMessage(err);
     } finally {
-      loading = false;
+      if (request === listRequest) loading = false;
     }
   }
 
-  async function loadDetail(id: string) {
-    if (!id) {
-      detail = null;
-      return;
-    }
-    detailLoading = true;
+  async function loadDetail() {
+    const request = ++detailRequest;
+    const id = selectedId;
+    detail = null;
+    detailLoading = !!id;
     detailError = null;
     billing = null;
+    billingRequest++;
+    if (!id) return;
     try {
       const d = await api.invoices.get(id);
+      if (request !== detailRequest) return;
       setDetail(d);
     } catch (err) {
-      detailError = errorMessage(err);
+      if (request === detailRequest) detailError = errorMessage(err);
     } finally {
-      detailLoading = false;
+      if (request === detailRequest) detailLoading = false;
     }
   }
 
@@ -106,77 +122,108 @@
     payAmount = d.payableCents > 0 ? centsToInput(d.payableCents) : '';
   }
 
-  $effect(() => {
-    void cardId;
-    untrack(() => void loadList());
-  });
-  $effect(() => {
-    const id = selectedId;
-    untrack(() => void loadDetail(id));
+  function selectCard(id: string) {
+    if (id === cardId) return;
+    cardId = id;
+    list = [];
+    selectInvoice('');
+    void loadList();
+  }
+
+  function selectInvoice(id: string) {
+    if (id === selectedId) return;
+    selectionVersion++;
+    selectedId = id;
+    msg = null;
+    actionError = null;
+    void loadDetail();
+  }
+
+  onMount(() => {
+    void loadList();
+    return () => {
+      selectionVersion++;
+      listRequest++;
+      detailRequest++;
+      billingRequest++;
+    };
   });
 
-  async function act(label: string, fn: () => Promise<unknown>) {
+  function canAct(d: InvoiceDetail) {
+    return !loading && !error && detail === d && d.invoice.id === selectedId &&
+      d.invoice.cardId === cardId;
+  }
+
+  async function act(d: InvoiceDetail, label: string, fn: () => Promise<unknown>) {
+    if (!canAct(d)) return;
+    const selection = selectionVersion;
     msg = null;
     actionError = null;
     try {
       await fn();
+      if (selection !== selectionVersion) return;
       msg = label;
       await loadList();
-      await loadDetail(selectedId);
+      if (selection === selectionVersion) await loadDetail();
     } catch (err) {
-      actionError = errorMessage(err);
+      if (selection === selectionVersion) actionError = errorMessage(err);
     }
   }
 
-  function adjust(e: SubmitEvent) {
+  function adjust(e: SubmitEvent, d: InvoiceDetail) {
     e.preventDefault();
-    if (!detail) return;
-    const d = detail;
-    void act('Datas da fatura ajustadas.', () =>
+    void act(d, 'Datas da fatura ajustadas.', () =>
       api.invoices.adjust(d.invoice.id, { closingDate, dueDate }),
     );
   }
 
-  function pay(e: SubmitEvent) {
+  async function pay(e: SubmitEvent, d: InvoiceDetail) {
     e.preventDefault();
-    if (!detail) return;
+    if (paymentPending || !canAct(d)) return;
     const cents = parseMoney(payAmount);
     if (cents === null || cents <= 0) return void (actionError = 'Valor de pagamento inválido');
     if (!payAccount) return void (actionError = 'Escolha a conta de pagamento');
-    const id = detail.invoice.id;
-    void act('Pagamento registrado.', () =>
-      api.invoices.pay(id, { amountCents: cents, accountId: payAccount, date: payDate }),
-    );
-  }
-
-  function close() {
-    if (!detail) return;
-    const id = detail.invoice.id;
-    void act('Fatura fechada e recebíveis gerados.', () => api.invoices.close(id));
-  }
-
-  function move(txId: string, invoiceId: string) {
-    if (!invoiceId) return;
-    void act('Lançamento movido.', () => api.transactions.update(txId, { invoiceId }));
-  }
-
-  async function showBilling(personId: string) {
-    if (!detail) return;
-    actionError = null;
+    const payment = { amountCents: cents, accountId: payAccount, date: payDate };
+    paymentPending = true;
     try {
-      const r = await api.invoices.billing(detail.invoice.id, personId);
-      billing = { personId, text: r.text };
-    } catch (err) {
-      actionError = errorMessage(err);
+      await act(d, 'Pagamento registrado.', () => submitPayment(d.invoice.id, payment));
+    } finally {
+      paymentPending = false;
     }
   }
 
-  async function copy(text: string) {
+  function close(d: InvoiceDetail) {
+    void act(d, 'Fatura fechada e recebíveis gerados.', () => api.invoices.close(d.invoice.id));
+  }
+
+  function move(d: InvoiceDetail, txId: string, invoiceId: string) {
+    if (!invoiceId) return;
+    void act(d, 'Lançamento movido.', () => api.transactions.update(txId, { invoiceId }));
+  }
+
+  async function showBilling(d: InvoiceDetail, personId: string) {
+    if (!canAct(d)) return;
+    const request = ++billingRequest;
+    billing = null;
+    actionError = null;
     try {
-      await navigator.clipboard.writeText(text);
-      msg = 'Resumo copiado.';
+      const r = await api.invoices.billing(d.invoice.id, personId);
+      if (request === billingRequest) billing = { personId, text: r.text };
+    } catch (err) {
+      if (request === billingRequest) actionError = errorMessage(err);
+    }
+  }
+
+  async function copy(d: InvoiceDetail, summary: BillingSummary) {
+    if (!canAct(d) || billing !== summary) return;
+    const request = billingRequest;
+    try {
+      await navigator.clipboard.writeText(summary.text);
+      if (request === billingRequest) msg = 'Resumo copiado.';
     } catch {
-      actionError = 'Não foi possível copiar; selecione o texto manualmente.';
+      if (request === billingRequest) {
+        actionError = 'Não foi possível copiar; selecione o texto manualmente.';
+      }
     }
   }
 </script>
@@ -193,8 +240,8 @@
         <p>Compras, parcelas, pagamentos e valores de terceiros permanecem organizados pelo mês de vencimento.</p>
       </div>
       <div class="section-actions">
-        <label class="field filter-field"><span>Cartão</span><select bind:value={cardId}>{#each refs.cards as c (c.id)}<option value={c.id}>{c.name}</option>{/each}</select></label>
-        <label class="field filter-field"><span>Fatura</span><select bind:value={selectedId} disabled={list.length === 0}>{#each list as i (i.invoice.id)}<option value={i.invoice.id}>{formatMonth(i.invoice.referenceMonth)} · {INVOICE_STATUS_LABEL[i.status]} · {formatBRL(i.totalCents)}</option>{/each}</select></label>
+        <label class="field filter-field"><span>Cartão</span><select value={cardId} onchange={(e) => selectCard(e.currentTarget.value)}>{#each refs.cards as c (c.id)}<option value={c.id}>{c.name}</option>{/each}</select></label>
+        <label class="field filter-field"><span>Fatura</span><select value={selectedId} onchange={(e) => selectInvoice(e.currentTarget.value)} disabled={list.length === 0}>{#each list as i (i.invoice.id)}<option value={i.invoice.id}>{formatMonth(i.invoice.referenceMonth)} · {INVOICE_STATUS_LABEL[i.status]} · {formatBRL(i.totalCents)}</option>{/each}</select></label>
       </div>
     </section>
   {/if}
@@ -211,11 +258,11 @@
 
   {#if !loading && !error && refs && list.length > 0}
     {@const r = refs}
-    <Status loading={detailLoading} error={detailError} onretry={() => loadDetail(selectedId)} />
+    <Status loading={detailLoading} error={detailError} onretry={loadDetail} />
     {#if msg}<p class="ok-text" role="status">{msg}</p>{/if}
     {#if actionError}<p class="error-text" role="alert">{actionError}</p>{/if}
 
-    {#if detail && !detailLoading}
+    {#if detail && canAct(detail)}
       {@const d = detail}
       {@const card = r.cards.find((c) => c.id === d.invoice.cardId)}
       <div class="invoice-grid">
@@ -262,7 +309,7 @@
                 <span>
                   <strong>{formatBRL(p.amountCents)}</strong>
                   {#if p.personId !== r.self.id}
-                    <button type="button" class="button ghost small" onclick={() => showBilling(p.personId)}
+                    <button type="button" class="button ghost small" onclick={() => showBilling(d, p.personId)}
                       >Cobrança <span class="sr-only">de {nameOf(r.people, p.personId)}</span></button
                     >
                   {/if}
@@ -276,13 +323,13 @@
               <span>Resumo para {nameOf(r.people, b.personId)}</span>
               <textarea readonly rows="6" value={b.text}></textarea>
             </label>
-            <button type="button" class="button" onclick={() => copy(b.text)}>Copiar resumo</button>
+            <button type="button" class="button" onclick={() => copy(d, b)}>Copiar resumo</button>
           {/if}
         </article>
 
         <article class="card section">
           <div class="section-heading"><div><h2>Ajustar datas</h2><p>Altere fechamento e vencimento desta fatura</p></div></div>
-          <form class="form" onsubmit={adjust}>
+          <form class="form" onsubmit={(e) => adjust(e, d)}>
             <div class="row">
               <label class="field"
                 ><span>Fechamento</span><input type="date" bind:value={closingDate} required /></label
@@ -297,7 +344,7 @@
 
         <article class="card section">
           <div class="section-heading"><div><h2>Registrar pagamento</h2><p>Baixe a fatura pela conta selecionada</p></div></div>
-          <form class="form" onsubmit={pay}>
+          <form class="form" onsubmit={(e) => pay(e, d)}>
             <label class="field">
               <span>Valor (R$)</span>
               <input inputmode="decimal" bind:value={payAmount} placeholder="0,00" required />
@@ -315,9 +362,9 @@
             </div>
             <p class="muted small">Pagamento parcial: o restante passa para a próxima fatura.</p>
             <div class="actions wrap">
-              <button type="submit" class="button primary">Pagar</button>
+              <button type="submit" class="button primary" disabled={paymentPending}>Pagar</button>
               {#if d.status === 'open'}
-                <button type="button" class="button" onclick={close}>Fechar fatura</button>
+                <button type="button" class="button" onclick={() => close(d)}>Fechar fatura</button>
               {/if}
             </div>
           </form>
@@ -359,7 +406,7 @@
                   {#if it.type === 'expense' || it.type === 'refund'}
                     <label class="field inline">
                       <span class="sr-only">Mover “{it.description}” para a fatura</span>
-                      <select onchange={(e) => move(it.id, e.currentTarget.value)}>
+                      <select onchange={(e) => move(d, it.id, e.currentTarget.value)}>
                         <option value="">Mover para…</option>
                         {#each list.filter((x) => x.invoice.id !== d.invoice.id) as x (x.invoice.id)}
                           <option value={x.invoice.id}>{formatMonth(x.invoice.referenceMonth)}</option>

@@ -108,4 +108,26 @@ describe('cliente da API', () => {
     expect(fetchMock.mock.calls[2]![0]).toBe('https://api.test/api/auth/logout');
     expect(tokens.value).toBeNull();
   });
+
+  it.each(['invoices', 'receivables'] as const)(
+    'envia a chave opcional no header de pagamentos de %s sem mudar o corpo',
+    async (resource) => {
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(json(200, { data: {} }));
+      const api = createApi({
+        baseUrl: 'https://api.test',
+        tokens: memTokens('t'),
+        fetch: fetchMock,
+      });
+      const payment = { amountCents: 150, accountId: 'a1', date: '2026-01-01' };
+      await api[resource].pay('id /', payment, 'payment-key');
+      await api[resource].pay('id /', payment);
+
+      const [url, init] = fetchMock.mock.calls[0]!;
+      expect(url).toBe(`https://api.test/api/${resource}/id%20%2F/payments`);
+      expect(new Headers(init?.headers).get('Idempotency-Key')).toBe('payment-key');
+      expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer t');
+      expect(JSON.parse(String(init?.body))).toEqual(payment);
+      expect(new Headers(fetchMock.mock.calls[1]![1]?.headers).has('Idempotency-Key')).toBe(false);
+    },
+  );
 });

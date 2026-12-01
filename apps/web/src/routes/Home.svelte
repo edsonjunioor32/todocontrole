@@ -82,6 +82,30 @@
   function open(title: string, groupBy: ReportGroupBy, key: string, m = month) {
     drill = { title, groupBy, key, ...monthRange(m) };
   }
+
+  function openSelfExpenses(m: string, selfId: string) {
+    const range = monthRange(m);
+    drill = {
+      title: `Meus gastos em ${formatMonth(m)}`,
+      groupBy: 'person',
+      key: selfId,
+      ...range,
+      loader: async () => {
+        const rows = await api.reports.drilldown({ ...range, groupBy: 'person', key: selfId });
+        return rows
+          .filter((row) => row.type === 'expense' || row.type === 'refund')
+          .map((row) => ({
+            ...row,
+            amountCents: row.splits.length === 0
+              ? row.amountCents
+              : row.splits
+                  .filter((split) => split.personId === selfId)
+                  .reduce((total, split) => total + Math.abs(split.amountCents), 0),
+          }));
+      },
+    };
+  }
+
   const colorOf = (id: string, list: 'accounts' | 'cards') =>
     refs?.[list].find((x) => x.id === id)?.color ?? null;
   const brandOf = (id: string) => refs?.cards.find((c) => c.id === id)?.brand ?? null;
@@ -147,8 +171,8 @@
       <button
         type="button"
         class="card summary-card income clickable-analytical"
-        aria-label="Ver lançamentos dos meus gastos: {formatBRL(s.selfSpendCents)}"
-        onclick={() => open(`Meus gastos em ${formatMonth(s.month)}`, 'person', self.id)}
+        aria-controls="home-people"
+        onclick={() => document.getElementById('home-people')?.focus()}
       >
         <span class="summary-card-header">
           <span class="label">Entradas e Recebíveis</span>
@@ -157,7 +181,7 @@
         <span class="value positive">{formatBRL(dueTotal)}</span>
         <span class="helper helper-row">
           <span><Icon name="income" size={13} /> Valores a receber</span>
-          <span class="analytical-hint">Ver analítico ↗</span>
+          <span class="analytical-hint">Ver por pessoa ↓</span>
         </span>
       </button>
       <div class="card summary-card limit">
@@ -174,7 +198,7 @@
       <button
         type="button"
         class="card summary-card expense clickable-analytical"
-        onclick={() => open(`Meus gastos em ${formatMonth(s.month)}`, 'person', self.id)}
+        onclick={() => openSelfExpenses(s.month, self.id)}
       >
         <span class="summary-card-header">
           <span class="label">Despesas do Mês</span>
@@ -300,10 +324,10 @@
     </div>
 
     <div class="grid two-column">
-      <section class="card section" aria-labelledby="home-people">
+      <section id="home-people" class="card section" aria-labelledby="home-people-title" tabindex="-1">
         <div class="section-heading">
           <div>
-            <h2 id="home-people">Quanto Cada Pessoa Deve</h2>
+            <h2 id="home-people-title">Quanto Cada Pessoa Deve</h2>
             <p>Recebíveis e faturas abertas de terceiros</p>
           </div>
           <a class="button small outline" href="#/people">Pessoas <Icon name="arrow-right" size={13} /></a>

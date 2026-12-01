@@ -1,4 +1,6 @@
+import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
+import { transactionSplits } from '../src/db/schema.ts';
 import { seed, setup, type Ctx } from './helpers.ts';
 
 async function scenario(ctx: Ctx) {
@@ -152,6 +154,143 @@ describe('relatórios', () => {
   });
 });
 
+describe('mês de despesas de uma fatura com vencimento ajustado', () => {
+  it('conta a compra e o estorno somente no mês do vencimento, inclusive no detalhamento', async () => {
+    const ctx = await setup();
+    const s = await seed(ctx);
+    const purchaseDate = '2026-10-10';
+    const dueDate = '2026-12-10';
+    const purchase = {
+      date: purchaseDate,
+      cardId: s.nubank.id,
+      categoryId: s.mercado.id,
+      splits: [{ personId: s.wife.id, percent: 50 }],
+    };
+    expect(
+      (
+        await ctx.call('POST', '/transactions', {
+          ...purchase,
+          type: 'expense',
+          description: 'Compra de outubro',
+          amountCents: 12000,
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await ctx.call('POST', '/transactions', {
+          ...purchase,
+          type: 'refund',
+          description: 'Estorno de outubro',
+          amountCents: 2000,
+        })
+      ).status,
+    ).toBe(201);
+    const invoice = await ctx.call<{ data: { invoice: { id: string; referenceMonth: string } }[] }>(
+      'GET',
+      `/invoices?cardId=${s.nubank.id}`,
+    );
+    const original = invoice.body.data[0]!.invoice;
+    expect(original.referenceMonth).toBe('2026-11');
+    const adjusted = await ctx.call<{
+      data: { invoice: { referenceMonth: string; dueDate: string } };
+    }>('PATCH', `/invoices/${original.id}`, { dueDate });
+    expect(adjusted.status).toBe(200);
+    expect(adjusted.body.data.invoice).toMatchObject({ referenceMonth: '2026-11', dueDate });
+
+    const totals = [];
+    for (const month of ['2026-10', '2026-11', '2026-12']) {
+      const range = `from=${month}-01&to=${month === '2026-11' ? `${month}-30` : `${month}-31`}&groupBy=month`;
+      const [monthly, dashboard, report, details] = await Promise.all([
+        ctx.call<{ data: { totalCents: number; selfCents: number } }>(
+          'GET',
+          `/expenses/monthly?month=${month}`,
+        ),
+        ctx.call<{ data: { selfSpendCents: number } }>('GET', `/summary?month=${month}`),
+        ctx.call<{
+          data: { groups: { key: string; netExpenseCents: number; selfExpenseCents: number }[] };
+        }>('GET', `/reports/summary?${range}`),
+        ctx.call<{ data: { date: string; description: string }[] }>(
+          'GET',
+          `/reports/drilldown?${range}&key=${month}`,
+        ),
+      ]);
+      const group = report.body.data.groups.find((g) => g.key === month);
+      totals.push({
+        month,
+        expenses: monthly.body.data.totalCents,
+        selfExpenses: monthly.body.data.selfCents,
+        dashboard: dashboard.body.data.selfSpendCents,
+        report: group?.netExpenseCents ?? 0,
+        selfReport: group?.selfExpenseCents ?? 0,
+        details: details.body.data.map(({ date, description }) => [date, description]).sort(),
+      });
+    }
+    expect(totals).toEqual([
+      {
+        month: '2026-10',
+        expenses: 0,
+        selfExpenses: 0,
+        dashboard: 0,
+        report: 0,
+        selfReport: 0,
+        details: [],
+      },
+      {
+        month: '2026-11',
+        expenses: 0,
+        selfExpenses: 0,
+        dashboard: 0,
+        report: 0,
+        selfReport: 0,
+        details: [],
+      },
+      {
+        month: '2026-12',
+        expenses: 10000,
+        selfExpenses: 5000,
+        dashboard: 5000,
+        report: 10000,
+        selfReport: 5000,
+        details: [
+          [purchaseDate, 'Compra de outubro'],
+          [purchaseDate, 'Estorno de outubro'],
+        ],
+      },
+    ]);
+  });
+});
+
+it('atribui ao titular a despesa antiga sem rateio nos totais e no detalhamento', async () => {
+  const ctx = await setup();
+  const s = await seed(ctx);
+  const tx = await ctx.call<{ data: { transactionIds: string[] } }>('POST', '/transactions', {
+    type: 'expense',
+    description: 'Despesa antiga',
+    amountCents: 2500,
+    accountId: s.itau.id,
+    date: '2026-11-20',
+  });
+  const id = tx.body.data.transactionIds[0]!;
+  ctx.db.delete(transactionSplits).where(eq(transactionSplits.transactionId, id)).run();
+  const report = await ctx.call<{
+    data: { totals: { selfExpenseCents: number }; groups: { key: string }[] };
+  }>('GET', '/reports/summary?from=2026-11-01&to=2026-11-30&groupBy=person');
+  const dashboard = await ctx.call<{ data: { selfSpendCents: number } }>(
+    'GET',
+    '/summary?month=2026-11',
+  );
+  const detail = await ctx.call<{ data: { id: string }[] }>(
+    'GET',
+    `/reports/drilldown?from=2026-11-01&to=2026-11-30&groupBy=person&key=${report.body.data.groups[0]?.key}`,
+  );
+  expect([report.body.data.totals.selfExpenseCents, dashboard.body.data.selfSpendCents]).toEqual([
+    2500, 2500,
+  ]);
+  expect(report.body.data.groups[0]?.key).not.toBe('none');
+  expect(detail.body.data.map((row) => row.id)).toEqual([id]);
+});
+
 describe('resumo do dashboard', () => {
   it('saldos, gasto do titular, faturas, devido por pessoa e projeção', async () => {
     const ctx = await setup();
@@ -182,7 +321,7 @@ describe('resumo do dashboard', () => {
     const d = r.body.data;
     const itau = d.accounts.find((a) => a.id === s.itau.id);
     expect(itau).toMatchObject({ balanceCents: 499000, projectedCents: 492000 });
-    expect(d.selfSpendCents).toBe(18000);
+    expect(d.selfSpendCents).toBe(8000);
     expect(d.openInvoices).toHaveLength(1);
     expect(d.openInvoices[0]).toMatchObject({
       cardName: 'Nubank',
@@ -206,5 +345,75 @@ describe('resumo do dashboard', () => {
     });
     expect((await ctx.call('GET', '/summary?month=2026')).status).toBe(422);
     expect((await ctx.call<Sum>('GET', '/summary')).body.data.month).toBe('2026-11');
+  });
+
+  it('fecha os saldos do mês pela data dos movimentos e dos recebimentos', async () => {
+    const ctx = await setup({ now: new Date('2026-12-15T15:00:00Z') });
+    const s = await scenario(ctx);
+    const r = await ctx.call<{ data: { invoice: { id: string } }[] }>('GET', '/invoices');
+    const invoiceId = r.body.data[0]!.invoice.id;
+    expect((await ctx.call('POST', `/invoices/${invoiceId}/close`)).status).toBe(200);
+    const recs = await ctx.call<{ data: { id: string; personId: string }[] }>(
+      'GET',
+      '/receivables',
+    );
+    const rec = recs.body.data.find((item) => item.personId === s.wife.id)!;
+    for (const date of ['2026-11-30', '2026-12-01']) {
+      expect(
+        (
+          await ctx.call('POST', `/receivables/${rec.id}/payments`, {
+            accountId: s.itau.id,
+            amountCents: 1500,
+            date,
+          })
+        ).status,
+      ).toBe(201);
+    }
+    expect(
+      (
+        await ctx.call('POST', `/invoices/${invoiceId}/payments`, {
+          accountId: s.itau.id,
+          amountCents: 23000,
+          date: '2026-12-10',
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await ctx.call('POST', '/transactions', {
+          type: 'income',
+          description: 'Salário de dezembro',
+          accountId: s.itau.id,
+          amountCents: 100000,
+          date: '2026-12-01',
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await ctx.call('POST', '/transactions', {
+          type: 'expense',
+          description: 'Pendente de dezembro',
+          accountId: s.itau.id,
+          amountCents: 2000,
+          date: '2026-12-01',
+          status: 'pending',
+        })
+      ).status,
+    ).toBe(201);
+
+    type Balances = {
+      data: { accounts: { id: string; balanceCents: number; projectedCents: number }[] };
+    };
+    const november = await ctx.call<Balances>('GET', '/summary?month=2026-11');
+    const december = await ctx.call<Balances>('GET', '/summary?month=2026-12');
+    expect(november.body.data.accounts.find((a) => a.id === s.itau.id)).toMatchObject({
+      balanceCents: 500500,
+      projectedCents: 493500,
+    });
+    expect(december.body.data.accounts.find((a) => a.id === s.itau.id)).toMatchObject({
+      balanceCents: 579000,
+      projectedCents: 570000,
+    });
   });
 });

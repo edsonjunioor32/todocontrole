@@ -22,7 +22,15 @@ import {
   recurrences,
 } from '../db/schema.ts';
 import { audit, HttpError, newId, nowIso } from '../lib/util.ts';
-import { budgetsStatus, runRecurrences } from '../services/planning.ts';
+import type { Tx } from '../services/finance.ts';
+import {
+  budgetsStatus,
+  checkRecurrenceSplits,
+  endRecurrence,
+  readRecurrenceSchedule,
+  reconcileRecurrenceSchedule,
+  runRecurrences,
+} from '../services/planning.ts';
 import { crudRoutes } from './crud.ts';
 import { parseBody } from './validate.ts';
 
@@ -176,14 +184,14 @@ export function goalRoutes(db: DB, now: () => Date): App {
 type RecRow = typeof recurrences.$inferSelect;
 const serialize = ({ splitsJson, rule, ...r }: RecRow) => ({
   ...r,
-  rule: JSON.parse(rule) as unknown,
+  rule: readRecurrenceSchedule(rule).rule,
   splits: JSON.parse(splitsJson) as unknown,
 });
 
 export function recurrenceRoutes(db: DB, now: () => Date): App {
   const app: App = new Hono();
-  const find = (ownerId: string, id: string) => {
-    const row = db
+  const find = (ownerId: string, id: string, conn: DB | Tx = db) => {
+    const row = conn
       .select()
       .from(recurrences)
       .where(
@@ -198,6 +206,7 @@ export function recurrenceRoutes(db: DB, now: () => Date): App {
     return row;
   };
   const check = (ownerId: string, r: RecurrenceInputT) => {
+    checkRecurrenceSplits(r.estimatedCents, r.splits);
     assertOwned(db, ownerId, accounts, r.accountId, 'conta');
     assertOwned(db, ownerId, cards, r.cardId, 'cartão');
     assertOwned(db, ownerId, categories, r.categoryId, 'categoria');
@@ -255,39 +264,70 @@ export function recurrenceRoutes(db: DB, now: () => Date): App {
 
   app.patch('/:id', async (c) => {
     const ownerId = c.get('ownerId');
-    const before = find(ownerId, c.req.param('id'));
+    const id = c.req.param('id');
     const raw = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
-    if (!raw || typeof raw !== 'object') throw new HttpError(422, 'dados inválidos');
-    const {
-      createdAt: _c,
-      updatedAt: _u,
-      deletedAt: _d,
-      ownerId: _o,
-      id: _i,
-      lastGenerated: _l,
-      ...current
-    } = serialize(before);
-    const parsed = RecurrenceInput.safeParse({ ...current, ...raw });
-    if (!parsed.success)
-      throw new HttpError(
-        422,
-        parsed.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; '),
-      );
-    check(ownerId, parsed.data);
-    db.update(recurrences)
-      .set({ ...columns(parsed.data), updatedAt: nowIso() })
-      .where(eq(recurrences.id, before.id))
-      .run();
-    const after = find(ownerId, before.id);
-    audit(db, ownerId, 'web', 'recurrences', before.id, 'update', before, after);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+      throw new HttpError(422, 'dados inválidos');
+    const today = toSaoPauloDate(now());
+    const after = db.transaction(
+      (tx) => {
+        const before = find(ownerId, id, tx);
+        const current = serialize(before);
+        const parsed = RecurrenceInput.safeParse({ ...current, ...raw });
+        if (!parsed.success)
+          throw new HttpError(
+            422,
+            parsed.error.issues
+              .map((i) => `${i.path.join('.') || 'body'}: ${i.message}`)
+              .join('; '),
+          );
+        check(ownerId, parsed.data);
+        const fields = columns(parsed.data);
+        const scheduleChanged =
+          fields.rule !== JSON.stringify(current.rule) ||
+          fields.startDate !== current.startDate ||
+          fields.endDate !== current.endDate;
+        const { generateFrom } = readRecurrenceSchedule(before.rule);
+        // A data de vigência fica no JSON existente e não faz parte da regra pública.
+        const rule = JSON.stringify({
+          ...parsed.data.rule,
+          generateFrom: scheduleChanged ? today : generateFrom,
+        });
+        const updated = { ...before, ...fields, rule, updatedAt: nowIso() };
+        tx.update(recurrences)
+          .set({ ...fields, rule, updatedAt: updated.updatedAt })
+          .where(eq(recurrences.id, id))
+          .run();
+        if (scheduleChanged) reconcileRecurrenceSchedule(tx, updated, today, 'web');
+        const row = find(ownerId, id, tx);
+        audit(tx, ownerId, 'web', 'recurrences', id, 'update', before, row);
+        return row;
+      },
+      { behavior: 'immediate' },
+    );
     return c.json({ data: serialize(after) });
+  });
+
+  app.delete('/:id/occurrences/:transactionId', (c) => {
+    const scope = c.req.query('scope');
+    if (scope !== 'this' && scope !== 'following') throw new HttpError(422, 'scope inválido');
+    const ownerId = c.get('ownerId');
+    const id = c.req.param('id');
+    const occurrenceId = c.req.param('transactionId');
+    const deleted = db.transaction(
+      (tx) => endRecurrence(tx, find(ownerId, id, tx), { occurrenceId, scope }, 'web'),
+      { behavior: 'immediate' },
+    );
+    return c.json({ data: { deleted } });
   });
 
   app.delete('/:id', (c) => {
     const ownerId = c.get('ownerId');
-    const before = find(ownerId, c.req.param('id'));
-    db.update(recurrences).set({ deletedAt: nowIso() }).where(eq(recurrences.id, before.id)).run();
-    audit(db, ownerId, 'web', 'recurrences', before.id, 'delete', before, undefined);
+    const id = c.req.param('id');
+    const today = toSaoPauloDate(now());
+    db.transaction((tx) => endRecurrence(tx, find(ownerId, id, tx), { today }, 'web'), {
+      behavior: 'immediate',
+    });
     return c.body(null, 204);
   });
 

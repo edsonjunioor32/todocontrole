@@ -189,9 +189,16 @@ export function importBackup(
   mode: 'merge' | 'replace',
 ) {
   if (backup.version !== BACKUP_VERSION) throw new HttpError(422, 'versão de backup não suportada');
-  const unknown = Object.keys(backup.data).filter((k) => !(k in BACKUP_TABLES));
+  const unknown = Object.keys(backup.data).filter((k) => !Object.hasOwn(BACKUP_TABLES, k));
   if (unknown.length > 0) throw new HttpError(422, `tabelas desconhecidas: ${unknown.join(', ')}`);
   const names = Object.keys(BACKUP_TABLES) as BackupTable[];
+  if (mode === 'replace') {
+    const missing = names.filter(
+      (n) => !Object.hasOwn(backup.data, n) || backup.data[n] === undefined,
+    );
+    if (missing.length > 0)
+      throw new HttpError(422, `seções obrigatórias ausentes: ${missing.join(', ')}`);
+  }
   const parsed = new Map(names.map((n) => [n, validateRows(n, backup.data[n], ownerId)]));
   const inserted: Record<string, number> = {};
   try {
@@ -388,18 +395,18 @@ export function importStatement(db: DB, ownerId: string, input: StatementImportI
     candidates.push(t);
     existingByBaseKey.set(baseKey, candidates);
   }
-  const refs = rows.map((r, i) => {
+  const occurrences = new Map<string, number>();
+  const refs = rows.map((r) => {
     const key = statementKey(r, isOurocard ? referenceMonth : null);
     const baseKey = baseStatementKey(r);
-    const nth = rows
-      .slice(0, i + 1)
-      .filter((x) => statementKey(x, isOurocard ? referenceMonth : null) === key).length;
+    const nth = (occurrences.get(key) ?? 0) + 1;
+    occurrences.set(key, nth);
     const ref = r.fitId
       ? `fit:${sha256(`${target.id}|${r.fitId}`).slice(0, 40)}`
       : `imp:${sha256(`${target.id}|${key}|${nth}`).slice(0, 40)}`;
     return { key, baseKey, nth, ref };
   });
-  const knownRefs = new Set(
+  const seenRefs = new Set(
     refs.length === 0
       ? []
       : db
@@ -430,13 +437,15 @@ export function importStatement(db: DB, ownerId: string, input: StatementImportI
         : isCard
           ? 'refund'
           : 'income';
-    const reason = knownRefs.has(ref)
-      ? r.fitId
+    // FITID identifica a operação no destino mesmo quando os dados coincidem com outra linha.
+    const reason = r.fitId
+      ? seenRefs.has(ref)
         ? 'fitid'
-        : 'hash'
-      : nth <= (existingKeys.get(key) ?? 0)
+        : null
+      : seenRefs.has(ref) || nth <= (existingKeys.get(key) ?? 0)
         ? 'hash'
         : null;
+    if (r.fitId && r.amountCents !== 0) seenRefs.add(ref);
     const candidates = existingByBaseKey.get(baseKey) ?? [];
     const repairCandidate =
       isOurocard && reason === null

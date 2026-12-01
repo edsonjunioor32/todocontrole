@@ -15,6 +15,7 @@
     RECEIVABLE_STATUS_LABEL,
     today,
   } from '../lib/format.ts';
+  import { createPaymentSubmitter } from '../lib/payment-attempts.ts';
   import { loadRefs, type Refs } from '../lib/refs.ts';
   import { owedByPerson } from '../lib/summary.ts';
   import type { InvoiceSummary, Receivable, Transaction } from '../lib/types.ts';
@@ -29,6 +30,7 @@
   let msg = $state<string | null>(null);
   let actionError = $state<string | null>(null);
   let paying = $state<Receivable | null>(null);
+  let paymentPending = $state(false);
   let payAmount = $state('');
   let payDate = $state(today());
   let payAccount = $state('');
@@ -36,6 +38,7 @@
   let creating = $state(false);
   let newPersonName = $state('');
   let newPersonPix = $state('');
+  const submitReceipt = createPaymentSubmitter(api.receivables.pay);
 
   async function load() {
     loading = true;
@@ -85,6 +88,7 @@
   };
 
   function startPay(r: Receivable) {
+    if (paymentPending || r.personId !== personId) return;
     paying = r;
     payAmount = centsToInput(r.amountCents - r.receivedCents);
     actionError = null;
@@ -92,11 +96,14 @@
 
   async function submitPay(e: SubmitEvent) {
     e.preventDefault();
-    if (!paying) return;
+    if (!paying || paymentPending || paying.personId !== personId) return;
     const cents = parseMoney(payAmount);
     if (cents === null || cents <= 0) return void (actionError = 'Valor inválido');
+    paymentPending = true;
+    actionError = null;
+    msg = null;
     try {
-      await api.receivables.pay(paying.id, {
+      await submitReceipt(paying.id, {
         amountCents: cents,
         date: payDate,
         ...(payAccount ? { accountId: payAccount } : {}),
@@ -106,6 +113,8 @@
       await load();
     } catch (err) {
       actionError = errorMessage(err);
+    } finally {
+      paymentPending = false;
     }
   }
 
@@ -182,8 +191,12 @@
           type="button"
           class="chip"
           aria-pressed={p.id === personId}
+          disabled={paymentPending}
           onclick={() => {
+            if (paymentPending || personId === p.id) return;
             personId = p.id;
+            paying = null;
+            actionError = null;
             billingText = '';
           }}
         >
@@ -233,7 +246,7 @@
                 </div>
                 <div class="actions wrap">
                   {#if r.status !== 'received'}
-                    <button type="button" class="button small" onclick={() => startPay(r)}
+                    <button type="button" class="button small" disabled={paymentPending} onclick={() => startPay(r)}
                       >Registrar recebimento</button
                     >
                   {/if}
@@ -266,8 +279,8 @@
               </label>
             </div>
             <div class="actions">
-              <button type="button" class="button ghost" onclick={() => (paying = null)}>Cancelar</button>
-              <button type="submit" class="button primary">Confirmar</button>
+              <button type="button" class="button ghost" disabled={paymentPending} onclick={() => (paying = null)}>Cancelar</button>
+              <button type="submit" class="button primary" disabled={paymentPending}>Confirmar</button>
             </div>
           </form>
         {/if}

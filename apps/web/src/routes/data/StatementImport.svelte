@@ -3,12 +3,22 @@
   import { guessStatementFormat, readFileText, readPdfText } from '../../lib/files.ts';
   import { errorMessage, formatBRL, formatDate, TYPE_LABEL } from '../../lib/format.ts';
   import type { Refs } from '../../lib/refs.ts';
-  import type { StatementImportInput, StatementImportResult } from '../../lib/types.ts';
+  import type {
+    StatementImportInput,
+    StatementImportResult,
+    StatementPreviewRow,
+  } from '../../lib/types.ts';
 
   interface Props {
     api: Api;
     refs: Refs;
   }
+  type StatementResult = Omit<StatementImportResult, 'rows'> & {
+    rows: (Omit<StatementPreviewRow, 'reason'> & {
+      reason: StatementPreviewRow['reason'] | 'invoice';
+    })[];
+    corrected?: number;
+  };
   let { api, refs }: Props = $props();
 
   let fileName = $state('');
@@ -16,8 +26,11 @@
   let target = $state('');
   let categoryId = $state('');
   let invertSign = $state(false);
-  let preview = $state<StatementImportResult | null>(null);
-  let done = $state<StatementImportResult | null>(null);
+  let reviewed = $state<{ input: StatementImportInput; result: StatementResult } | null>(null);
+  let preview = $derived(reviewed?.result ?? null);
+  let toMove = $derived(preview?.rows.filter((row) => row.reason === 'invoice').length ?? 0);
+  let needsPreview = $state(false);
+  let done = $state<StatementResult | null>(null);
   let busy = $state(false);
   let reading = $state(false);
   let error = $state<string | null>(null);
@@ -25,7 +38,8 @@
   async function pick(e: Event) {
     const file = (e.currentTarget as HTMLInputElement).files?.[0];
     if (!file) return;
-    preview = null;
+    reviewed = null;
+    needsPreview = false;
     done = null;
     error = null;
     fileName = file.name;
@@ -45,7 +59,13 @@
     }
   }
 
-  function input(dryRun: boolean): StatementImportInput {
+  function optionsChanged() {
+    if (reviewed) needsPreview = true;
+    reviewed = null;
+    error = null;
+  }
+
+  function previewInput(): StatementImportInput {
     const [kind, id] = target.split(':');
     const format = guessStatementFormat(fileName);
     return {
@@ -55,7 +75,7 @@
       cardId: kind === 'card' ? id : null,
       categoryId: categoryId || null,
       invertSign: format === 'ourocard' ? false : invertSign,
-      dryRun,
+      dryRun: true,
     };
   }
 
@@ -66,14 +86,18 @@
 
   async function runPreview(e: SubmitEvent) {
     e.preventDefault();
-    if (reading) return;
+    if (busy || reading) return;
     if (!content.trim()) return void (error = 'Escolha um arquivo OFX, QFX, CSV ou PDF Ourocard.');
     if (!target) return void (error = 'Escolha a conta ou o cartão de destino.');
+    const input = previewInput();
+    reviewed = null;
+    needsPreview = false;
     busy = true;
     error = null;
     done = null;
     try {
-      preview = await api.imports.statement(input(true));
+      const result = await api.imports.statement(input);
+      reviewed = { input, result };
     } catch (err) {
       error = errorMessage(err);
     } finally {
@@ -82,15 +106,12 @@
   }
 
   async function commit() {
-    if (!canCommit()) {
-      error = 'A importação está bloqueada porque a validação da fatura precisa ser revisada.';
-      return;
-    }
+    if (busy || !reviewed || !canCommit()) return;
     busy = true;
     error = null;
     try {
-      done = await api.imports.statement(input(false));
-      preview = null;
+      done = await api.imports.statement({ ...reviewed.input, dryRun: false });
+      reviewed = null;
     } catch (err) {
       error = errorMessage(err);
     } finally {
@@ -122,7 +143,7 @@
     <div class="row">
       <label class="field">
         <span>Destino</span>
-        <select bind:value={target}>
+        <select bind:value={target} onchange={optionsChanged} disabled={busy}>
           <option value="">Escolha a conta ou o cartão…</option>
           <optgroup label="Contas">
             {#each refs.accounts as a (a.id)}<option value="account:{a.id}">{a.name}</option>{/each}
@@ -134,7 +155,7 @@
       </label>
       <label class="field">
         <span>Categoria padrão (opcional)</span>
-        <select bind:value={categoryId}>
+        <select bind:value={categoryId} onchange={optionsChanged} disabled={busy}>
           <option value="">Sem categoria</option>
           {#each refs.categories as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
         </select>
@@ -142,12 +163,13 @@
     </div>
     {#if guessStatementFormat(fileName) !== 'ourocard'}
       <label class="field inline">
-      <input type="checkbox" bind:checked={invertSign} />
+      <input type="checkbox" bind:checked={invertSign} onchange={optionsChanged} disabled={busy} />
       <span>Inverter sinais (extratos de cartão que trazem gastos como positivos)</span>
       </label>
     {:else}
       <p class="muted small">A fatura Ourocard já informa créditos com sinal negativo e compras com sinal positivo. O mês da fatura é detectado pelo vencimento do PDF.</p>
     {/if}
+    {#if needsPreview}<p class="muted small" role="status">Gere uma nova prévia para revisar as alterações.</p>{/if}
     {#if error}<p class="error-text" role="alert">{error}</p>{/if}
     <div class="actions wrap">
       <button type="submit" class="button" disabled={busy || reading}>Pré-visualizar</button>
@@ -158,7 +180,12 @@
     <section class="preview" aria-labelledby="stmt-prev" aria-live="polite">
       <h3 id="stmt-prev">Pré-visualização</h3>
       <p>
-        {preview.total} linha(s) lidas · <strong>{preview.toImport} a importar</strong> ·
+        {preview.total} linha(s) lidas ·
+        {#if toMove}
+          <strong>{preview.toImport - toMove} novos</strong> · <strong>{toMove} a remanejar</strong> ·
+        {:else}
+          <strong>{preview.toImport} a importar</strong> ·
+        {/if}
         {preview.duplicates} duplicado(s) ignorado(s)
       </p>
       {#if preview.referenceMonth}
@@ -198,7 +225,7 @@
                 <td>{r.installmentNumber && r.installmentCount ? `${r.installmentNumber}/${r.installmentCount}` : '—'}</td>
                 <td>{TYPE_LABEL[r.type] ?? r.type}</td>
                 <td>{formatBRL(r.amountCents)}</td>
-                <td>{r.duplicate ? 'Duplicado' : 'Novo'}</td>
+                <td>{r.duplicate ? 'Duplicado' : r.reason === 'invoice' ? 'Remanejar para a fatura' : 'Novo'}</td>
               </tr>
             {/each}
           </tbody>
@@ -208,14 +235,16 @@
         <button type="button" class="button primary" onclick={commit} disabled={busy || !canCommit()}>
           Confirmar importação de {preview.toImport}
         </button>
-        <button type="button" class="button" onclick={() => (preview = null)}>Cancelar</button>
+        <button type="button" class="button" onclick={() => (reviewed = null)} disabled={busy}>Cancelar</button>
       </div>
     </section>
   {/if}
 
   {#if done}
     <p class="ok-text" role="status">
-      {done.created} lançamento(s) importado(s); {done.duplicates} duplicado(s) ignorado(s).
+      {done.created} lançamento(s) importado(s) ·
+      {#if done.corrected}{done.corrected} lançamento(s) remanejado(s) ·{/if}
+      {done.duplicates} duplicado(s) ignorado(s).
     </p>
   {/if}
 </article>

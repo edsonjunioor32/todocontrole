@@ -32,7 +32,8 @@ export function runDaily(db: DB, ownerId: string, now: Date, logger: Logger) {
     .where(and(eq(drafts.status, 'pending'), lt(drafts.expiresAt, now.toISOString())))
     .run().changes;
   const purged = purgeOldMessages(db, now);
-  const recurrences = runRecurrences(db, ownerId, today, 'cron').created;
+  const { created: recurrences, failures } = runRecurrences(db, ownerId, today, 'cron');
+  for (const failure of failures) logger.error('cron.recurrence_failed', failure);
   logger.info('cron.daily', { closed: toClose.length, expired, purged, recurrences });
   return { closed: toClose.length, expired, purged, recurrences };
 }
@@ -57,12 +58,18 @@ export function startCron(
   const task = cron.schedule(
     '0 9 * * *',
     async () => {
+      const now = new Date();
       try {
-        const now = new Date();
         runDaily(db, ownerId, now, logger);
-        await runNotifications(db, ownerId, now, telegram, logger);
       } catch (err) {
         logger.error('cron.daily_failed', { error: err instanceof Error ? err.name : 'unknown' });
+      }
+      try {
+        await runNotifications(db, ownerId, now, telegram, logger);
+      } catch (err) {
+        logger.error('cron.notifications_failed', {
+          error: err instanceof Error ? err.name : 'unknown',
+        });
       }
     },
     { timezone: 'America/Sao_Paulo' },

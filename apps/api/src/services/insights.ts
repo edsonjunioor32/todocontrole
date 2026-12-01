@@ -37,10 +37,12 @@ import {
   transactions,
 } from '../db/schema.ts';
 import { getSelfPerson, invoiceSummary, splitsOf, type Tx } from './finance.ts';
-import { selfSpendByCategory } from './planning.ts';
 
 type Conn = DB | Tx;
 type TxRow = typeof transactions.$inferSelect;
+
+const invoiceDueInRange = (from: string, to: string) =>
+  and(gte(invoices.dueDate, from), lte(invoices.dueDate, to));
 
 export function loadTransactions(db: Conn, ownerId: string, from: string, to: string) {
   const rows = db
@@ -62,7 +64,7 @@ export function loadTransactions(db: Conn, ownerId: string, from: string, to: st
           and(
             or(
               eq(transactions.type, 'income'),
-              and(isNull(transactions.cardId), isNull(invoices.id)),
+              and(isNull(transactions.cardId), isNull(transactions.invoiceId)),
             ),
             gte(transactions.date, from),
             lte(transactions.date, to),
@@ -70,8 +72,7 @@ export function loadTransactions(db: Conn, ownerId: string, from: string, to: st
           and(
             inArray(transactions.type, ['expense', 'refund']),
             isNotNull(invoices.id),
-            gte(invoices.dueDate, from),
-            lte(invoices.dueDate, to),
+            invoiceDueInRange(from, to),
           ),
         ),
       ),
@@ -91,7 +92,7 @@ export function loadTransactions(db: Conn, ownerId: string, from: string, to: st
 }
 
 type Loaded = ReturnType<typeof loadTransactions>[number];
-const toReportRow = (t: Loaded): ReportRow => ({
+const toReportRow = (t: Loaded, selfId: string): ReportRow => ({
   id: t.id,
   type: t.type,
   amountCents: t.amountCents,
@@ -99,7 +100,11 @@ const toReportRow = (t: Loaded): ReportRow => ({
   categoryId: t.categoryId,
   cardId: t.cardId,
   accountId: t.accountId,
-  splits: t.splits,
+  // Assim como em Despesas do mês, um item antigo sem rateio é integralmente do titular.
+  splits:
+    t.splits.length === 0 && (t.type === 'expense' || t.type === 'refund')
+      ? [{ personId: selfId, amountCents: t.amountCents }]
+      : t.splits,
 });
 
 function labels(db: Conn, ownerId: string, groupBy: ReportGroupBy): Map<string, string> {
@@ -157,7 +162,7 @@ export function reportSummary(
   groupBy: ReportGroupBy,
 ) {
   const self = getSelfPerson(db, ownerId);
-  const rows = loadTransactions(db, ownerId, from, to).map(toReportRow);
+  const rows = loadTransactions(db, ownerId, from, to).map((t) => toReportRow(t, self.id));
   const r = summarizeReport(rows, groupBy, self.id);
   const names = labels(db, ownerId, groupBy);
   return {
@@ -177,10 +182,11 @@ export function reportDrilldown(
   groupBy: ReportGroupBy,
   key: string,
 ) {
+  const self = getSelfPerson(db, ownerId);
   return loadTransactions(db, ownerId, from, to).filter(
     (t) =>
       ['expense', 'refund', 'income'].includes(t.type) &&
-      groupKeysOf(toReportRow(t), groupBy).includes(key),
+      groupKeysOf(toReportRow(t, self.id), groupBy).includes(key),
   );
 }
 
@@ -203,7 +209,6 @@ export function accountBalances(db: Conn, ownerId: string, month: string) {
       type: transactions.type,
       amountCents: transactions.amountCents,
       status: transactions.status,
-      date: transactions.date,
       direction: transactions.transferDirection,
     })
     .from(transactions)
@@ -211,6 +216,7 @@ export function accountBalances(db: Conn, ownerId: string, month: string) {
       and(
         eq(transactions.ownerId, ownerId),
         isNull(transactions.deletedAt),
+        lte(transactions.date, end),
         inArray(
           transactions.accountId,
           accs.map((a) => a.id),
@@ -224,7 +230,13 @@ export function accountBalances(db: Conn, ownerId: string, month: string) {
       amountCents: receivablePayments.amountCents,
     })
     .from(receivablePayments)
-    .where(and(eq(receivablePayments.ownerId, ownerId), isNull(receivablePayments.deletedAt)))
+    .where(
+      and(
+        eq(receivablePayments.ownerId, ownerId),
+        isNull(receivablePayments.deletedAt),
+        lte(receivablePayments.date, end),
+      ),
+    )
     .all();
   return accs.map((a) => {
     const mine = movs.filter((m) => m.accountId === a.id);
@@ -237,7 +249,7 @@ export function accountBalances(db: Conn, ownerId: string, month: string) {
       direction: m.direction === 'in' ? ('in' as const) : null,
     });
     const paid = mine.filter((m) => m.status === 'paid').map(dir);
-    const pending = mine.filter((m) => m.status === 'pending' && m.date <= end).map(dir);
+    const pending = mine.filter((m) => m.status === 'pending').map(dir);
     const balance = accountBalance(a.openingBalanceCents, [...paid, ...received]);
     return {
       id: a.id,
@@ -252,8 +264,12 @@ export function accountBalances(db: Conn, ownerId: string, month: string) {
 /** Resumo do dashboard num único request. */
 export function dashboardSummary(db: Conn, ownerId: string, month: string, today: string) {
   const self = getSelfPerson(db, ownerId);
-  const spend = selfSpendByCategory(db, ownerId, month);
-  const selfSpendCents = [...spend.values()].reduce((a, v) => a + v, 0);
+  const monthlyRows = loadTransactions(db, ownerId, `${month}-01`, endOf(month));
+  const { selfExpenseCents: selfSpendCents } = summarizeReport(
+    monthlyRows.map((t) => toReportRow(t, self.id)),
+    'month',
+    self.id,
+  ).totals;
 
   const cardNames = new Map(
     db
@@ -376,8 +392,8 @@ export interface MonthlyExpensesQuery {
 }
 
 /**
- * Despesas do mês num único request: faturas pelo mês de referência
- * (vencimento) e contas pela data do lançamento, com bruto e parte do titular.
+ * Despesas do mês num único request: faturas pelo vencimento e contas pela
+ * data do lançamento, com bruto e parte do titular.
  */
 export function monthlyExpenses(
   db: Conn,
@@ -391,7 +407,7 @@ export function monthlyExpenses(
     .where(
       and(
         eq(invoices.ownerId, ownerId),
-        eq(invoices.referenceMonth, q.month),
+        invoiceDueInRange(`${q.month}-01`, endOf(q.month)),
         isNull(invoices.deletedAt),
         ...(q.cardId ? [eq(invoices.cardId, q.cardId)] : []),
       ),
@@ -405,7 +421,13 @@ export function monthlyExpenses(
       : db
           .select()
           .from(transactions)
-          .where(and(inArray(transactions.invoiceId, invoiceIds), isNull(transactions.deletedAt)))
+          .where(
+            and(
+              eq(transactions.ownerId, ownerId),
+              inArray(transactions.invoiceId, invoiceIds),
+              isNull(transactions.deletedAt),
+            ),
+          )
           .orderBy(transactions.date)
           .all();
   const itemsByInvoice = new Map<string, TxRow[]>();
@@ -447,6 +469,7 @@ export function monthlyExpenses(
             eq(transactions.ownerId, ownerId),
             isNull(transactions.deletedAt),
             isNull(transactions.cardId),
+            isNull(transactions.invoiceId),
             inArray(transactions.type, ['expense', 'refund']),
             like(transactions.date, `${q.month}-%`),
           ),
@@ -478,7 +501,8 @@ export function monthlyExpenses(
     invoices: summaries.map((s) => ({
       id: s.invoice.id,
       cardId: s.invoice.cardId,
-      referenceMonth: s.invoice.referenceMonth,
+      // O agrupador recebe o mês de competência; a referência gravada identifica a fatura.
+      referenceMonth: s.invoice.dueDate.slice(0, 7),
       status: s.status,
       payableCents: s.payableCents,
       dueDate: s.invoice.dueDate,

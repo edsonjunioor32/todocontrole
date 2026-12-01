@@ -116,6 +116,24 @@
     return (item.shares ?? []).filter((share) => share.amountCents !== 0);
   }
 
+  let selectedPerson = $state('');
+  const personItems = $derived.by(() =>
+    visibleGroups.flatMap((group) =>
+      group.items.flatMap((item) => {
+        const share = itemShares(item).find((entry) => entry.personId === selectedPerson);
+        return share ? [{ item, origin: groupLabel(group), cents: share.amountCents }] : [];
+      }),
+    ).sort((a, b) => b.item.date.localeCompare(a.item.date)),
+  );
+  const personCategories = $derived.by(() => {
+    const totals = new Map<string, number>();
+    for (const { item, cents } of personItems) {
+      const label = nameOf(refs?.categories ?? [], item.categoryId) || 'Sem categoria';
+      totals.set(label, (totals.get(label) ?? 0) + cents);
+    }
+    return [...totals].sort((a, b) => b[1] - a[1]);
+  });
+
   function canEditOwner(shares: readonly Share[]): boolean {
     const only = shares.length === 1 ? shares[0] : undefined;
     return Boolean(only?.personId && refs?.people.some((person) => person.id === only.personId));
@@ -313,10 +331,44 @@
         <div class="section-heading"><div><h2>Por responsável</h2><p>Total líquido de cada pessoa com os filtros selecionados</p></div></div>
         <ul class="responsible-grid">
           {#each peopleTotals as [personId, cents] (personId)}
-            <li><span>{personLabel(personId)}</span><strong>{formatBRL(cents)}</strong></li>
+            <li>
+              <button type="button" aria-pressed={selectedPerson === personId} onclick={() => selectedPerson = selectedPerson === personId ? '' : personId}>
+                <span>{personLabel(personId)}</span><strong>{formatBRL(cents)}</strong>
+              </button>
+            </li>
           {/each}
         </ul>
       </section>
+
+      {#if selectedPerson}
+        <section class="card section monthly-expenses-group" aria-labelledby="person-detail-title">
+          <div class="section-heading">
+            <div>
+              <h2 id="person-detail-title">Despesas de {personLabel(selectedPerson)}</h2>
+              <p>{formatMonth(month)} · {personItems.length} lançamentos · Total líquido {formatBRL(personItems.reduce((sum, row) => sum + row.cents, 0))}</p>
+            </div>
+          </div>
+          {#if personItems.length}
+            <h3>Por categoria</h3>
+            <dl class="category-totals">
+              {#each personCategories as [category, cents] (category)}
+                <div><dt>{category}</dt><dd>{formatBRL(cents)}</dd></div>
+              {/each}
+            </dl>
+            <h3>Lançamentos</h3>
+            <ul class="person-items">
+              {#each personItems as { item, origin, cents } (item.id)}
+                <li>
+                  <div><strong>{item.description}</strong><small>{formatDate(item.date)} · {origin} · {nameOf(refs?.categories ?? [], item.categoryId) || 'Sem categoria'}</small></div>
+                  <div><strong>{formatBRL(cents)}</strong><small>Parte da pessoa</small></div>
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p>Nenhum lançamento para esta pessoa com os filtros selecionados.</p>
+          {/if}
+        </section>
+      {/if}
 
       {#each visibleGroups as group (group.key)}
         <section class="card section monthly-expenses-group">
@@ -552,7 +604,9 @@
     list-style: none;
   }
 
-  .responsible-grid li {
+  .responsible-grid button {
+    width: 100%;
+    text-align: left;
     display: flex;
     justify-content: space-between;
     gap: 12px;
@@ -561,6 +615,21 @@
     border-radius: var(--radius-sm);
     background: var(--panel-2);
   }
+
+  .responsible-grid button[aria-pressed='true'] { outline: 2px solid currentColor; outline-offset: -2px; }
+  .category-totals, .person-items { padding: 0; list-style: none; }
+  .category-totals div, .person-items li {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .category-totals dd { margin: 0; }
+  .category-totals dd, .person-items li > :last-child { text-align: right; flex-shrink: 0; }
+  .person-items li > :first-child { min-width: 0; overflow-wrap: anywhere; }
+  .person-items small { display: block; }
 
   .responsible-cell span { display: block; }
   .owner-feedback:not(:empty) { margin-top: 4px; }

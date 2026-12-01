@@ -123,59 +123,62 @@ describe('TransactionForm', () => {
     expect(onsaved).toHaveBeenCalledOnce();
   });
 
-  it.each([true, false])('trata a confirmação de edição em fatura fechada (%s)', async (confirmed) => {
-    const { update, onsaved } = setup({
-      id: 't1',
-      type: 'expense',
-      description: 'Mercado',
-      amountCents: 2390,
-      date: '2026-11-15',
-      accountId: null,
-      cardId: 'card1',
-      invoiceId: 'inv1',
-      categoryId: 'cat1',
-      status: 'paid',
-      installmentGroupId: null,
-      installmentNumber: null,
-      installmentCount: null,
-      source: 'manual',
-      note: null,
-      splits: [],
-    });
-    update
-      .mockRejectedValueOnce(
-        new ApiError(409, 'invoice_closed', { error: 'invoice_closed', invoiceIds: ['inv1'] }),
-      )
-      .mockResolvedValueOnce({});
-    const description = screen.getByLabelText('Descrição');
-    await userEvent.clear(description);
-    await userEvent.type(description, 'Mercado do mês');
-    await userEvent.click(screen.getByRole('button', { name: /Salvar/ }));
+  it.each([true, false])(
+    'trata a confirmação de edição em fatura fechada (%s)',
+    async (confirmed) => {
+      const { update, onsaved } = setup({
+        id: 't1',
+        type: 'expense',
+        description: 'Mercado',
+        amountCents: 2390,
+        date: '2026-11-15',
+        accountId: null,
+        cardId: 'card1',
+        invoiceId: 'inv1',
+        categoryId: 'cat1',
+        status: 'paid',
+        installmentGroupId: null,
+        installmentNumber: null,
+        installmentCount: null,
+        source: 'manual',
+        note: null,
+        splits: [],
+      });
+      update
+        .mockRejectedValueOnce(
+          new ApiError(409, 'invoice_closed', { error: 'invoice_closed', invoiceIds: ['inv1'] }),
+        )
+        .mockResolvedValueOnce({});
+      const description = screen.getByLabelText('Descrição');
+      await userEvent.clear(description);
+      await userEvent.type(description, 'Mercado do mês');
+      await userEvent.click(screen.getByRole('button', { name: /Salvar/ }));
 
-    const dialog = within(await screen.findByRole('dialog', { name: 'Fatura fechada' }));
-    expect(update).toHaveBeenCalledOnce();
-    expect(onsaved).not.toHaveBeenCalled();
-    const originalPatch = update.mock.calls[0]![1];
-    expect(originalPatch.description).toBe('Mercado do mês');
-    expect(originalPatch).not.toHaveProperty('confirmClosedInvoices');
-
-    await userEvent.click(
-      dialog.getByRole('button', { name: confirmed ? 'Alterar mesmo assim' : 'Cancelar' }),
-    );
-    expect(screen.queryByRole('dialog', { name: 'Fatura fechada' })).not.toBeInTheDocument();
-    if (confirmed) {
-      expect(update).toHaveBeenCalledTimes(2);
-      expect(update).toHaveBeenLastCalledWith(
-        't1',
-        { ...originalPatch, confirmClosedInvoices: true },
-        undefined,
-      );
-      expect(onsaved).toHaveBeenCalledOnce();
-    } else {
+      const dialog = within(await screen.findByRole('dialog', { name: 'Fatura fechada' }));
       expect(update).toHaveBeenCalledOnce();
       expect(onsaved).not.toHaveBeenCalled();
-      expect(description).toHaveValue('Mercado do mês');
-      expect(screen.getByRole('button', { name: /Salvar/ })).toBeEnabled();
-    }
-  });
+      const originalPatch = update.mock.calls[0]![1];
+      expect(originalPatch.description).toBe('Mercado do mês');
+      expect(originalPatch).not.toHaveProperty('confirmClosedInvoices');
+
+      await userEvent.click(
+        dialog.getByRole('button', { name: confirmed ? 'Alterar mesmo assim' : 'Cancelar' }),
+      );
+      expect(screen.queryByRole('dialog', { name: 'Fatura fechada' })).not.toBeInTheDocument();
+      if (confirmed) {
+        expect(update).toHaveBeenCalledTimes(2);
+        expect(update).toHaveBeenLastCalledWith(
+          't1',
+          { ...originalPatch, confirmClosedInvoices: true },
+          undefined,
+        );
+        expect(onsaved).toHaveBeenCalledOnce();
+      } else {
+        expect(update).toHaveBeenCalledOnce();
+        expect(onsaved).not.toHaveBeenCalled();
+        expect(description).toHaveValue('Mercado do mês');
+        expect(screen.getByRole('button', { name: /Salvar/ })).toBeEnabled();
+      }
+    },
+  );
 });

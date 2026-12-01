@@ -4,7 +4,7 @@
   import Icon from '../components/Icon.svelte';
   import Modal from '../components/Modal.svelte';
   import TransactionForm from './TransactionForm.svelte';
-  import type { Transaction } from '../lib/types.ts';
+  import type { Transaction, TransactionPatch } from '../lib/types.ts';
   import { untrack } from 'svelte';
   import { api } from '../lib/session.svelte.ts';
   import type { EditScope } from '../lib/api.ts';
@@ -162,8 +162,8 @@
     });
   }
 
-  /** Envia a nova divisão (perguntando escopo/fatura fechada); devolve true se a API gravou. */
-  async function saveSplits(item: ExpenseItem, splits: SplitShareInput[], label: string) {
+  /** Aplica a edição rápida com as confirmações de parcela e fatura fechada. */
+  async function saveQuickEdit(item: ExpenseItem, patch: TransactionPatch, message: string) {
     const scope = (item.installmentCount ?? 0) > 1 ? await askScope() : undefined;
     if (scope === null) return false;
     feedback = { id: item.id, status: 'saving', message: 'Salvando…' };
@@ -171,7 +171,7 @@
       const saved = await updateTransactionWithConfirmation(
         api.transactions,
         item.id,
-        { splits },
+        patch,
         askClosedInvoice,
         scope,
       );
@@ -189,8 +189,8 @@
       id: item.id,
       status: 'saved',
       message: reloaded
-        ? `✓ ${label} salvo`
-        : `✓ ${label} salvo, mas não foi possível atualizar os totais.`,
+        ? `✓ ${message}`
+        : `✓ ${message}, mas não foi possível atualizar os totais.`,
     };
     return true;
   }
@@ -199,8 +199,16 @@
     const select = event.currentTarget as HTMLSelectElement;
     const previous = itemShares(item)[0]?.personId;
     if (!previous || saving || select.value === previous) return;
-    const ok = await saveSplits(item, [{ personId: select.value, percent: 100 }], 'Responsável');
+    const ok = await saveQuickEdit(item, { splits: [{ personId: select.value, percent: 100 }] }, 'Responsável salvo');
     if (!ok) select.value = previous;
+  }
+
+  async function changeCategory(item: ExpenseItem, event: Event) {
+    const select = event.currentTarget as HTMLSelectElement;
+    const categoryId = select.value || null;
+    if (saving || categoryId === item.categoryId) return;
+    const saved = await saveQuickEdit(item, { categoryId }, 'Categoria salva');
+    if (!saved) select.value = item.categoryId ?? '';
   }
 
   async function refreshAfterEdit() {
@@ -233,7 +241,7 @@
       return;
     }
     allocEdit.error = null;
-    if (await saveSplits(item, splits, 'Divisão')) allocEdit = null;
+    if (await saveQuickEdit(item, { splits }, 'Divisão salva')) allocEdit = null;
   }
 
   async function openEdit(id: string) {
@@ -370,6 +378,21 @@
                   <div><strong>{item.description}</strong><small>{formatDate(item.date)} · {origin} · {nameOf(refs?.categories ?? [], item.categoryId) || 'Sem categoria'}</small></div>
                   <div class="person-item-actions">
                     <strong>{formatBRL(cents)}</strong><small>Parte da pessoa</small>
+                    <label>
+                      <small>Categoria</small>
+                      <select
+                        class="owner-select"
+                        aria-label={`Trocar categoria de ${item.description}`}
+                        value={item.categoryId ?? ''}
+                        disabled={saving || opening !== null}
+                        onchange={(event) => changeCategory(item, event)}
+                      >
+                        <option value="">Sem categoria</option>
+                        {#each refs?.categories ?? [] as category (category.id)}
+                          <option value={category.id}>{category.parentId ? '↳ ' : ''}{category.name}</option>
+                        {/each}
+                      </select>
+                    </label>
                     {#if canEditOwner(itemShares(item))}
                       <select
                         class="owner-select"

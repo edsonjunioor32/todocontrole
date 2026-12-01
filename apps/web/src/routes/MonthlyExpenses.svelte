@@ -7,7 +7,9 @@
   import type { Transaction } from '../lib/types.ts';
   import { untrack } from 'svelte';
   import { api } from '../lib/session.svelte.ts';
-  import { closedInvoiceIds, type EditScope } from '../lib/api.ts';
+  import type { EditScope } from '../lib/api.ts';
+  import { updateTransactionWithConfirmation } from '../lib/transaction-edit.ts';
+  import ClosedInvoiceConfirmation from '../components/ClosedInvoiceConfirmation.svelte';
   import { parseMoney } from '@todocontrole/core';
   import type { SplitShareInput } from '../lib/types.ts';
   import {
@@ -148,15 +150,16 @@
     if (scope === null) return false;
     feedback = { id: item.id, status: 'saving', message: 'Salvando…' };
     try {
-      try {
-        await api.transactions.update(item.id, { splits }, scope);
-      } catch (err) {
-        if (!closedInvoiceIds(err)) throw err;
-        if (!(await askClosedInvoice())) {
-          feedback = null;
-          return false;
-        }
-        await api.transactions.update(item.id, { splits, confirmClosedInvoices: true }, scope);
+      const saved = await updateTransactionWithConfirmation(
+        api.transactions,
+        item.id,
+        { splits },
+        askClosedInvoice,
+        scope,
+      );
+      if (!saved) {
+        feedback = null;
+        return false;
       }
     } catch (err) {
       feedback = { id: item.id, status: 'error', message: errorMessage(err) };
@@ -430,13 +433,7 @@
 {/if}
 
 {#if closedAsk}
-  <Modal title="Fatura fechada" onclose={() => closedAsk?.(false)}>
-    <p>Esta despesa está em fatura já fechada/paga. Alterar mesmo assim? Os valores a receber serão recalculados.</p>
-    <div class="modal-actions">
-      <button type="button" class="button danger" onclick={() => closedAsk?.(true)}>Alterar mesmo assim</button>
-      <button type="button" class="button ghost" onclick={() => closedAsk?.(false)}>Cancelar</button>
-    </div>
-  </Modal>
+  <ClosedInvoiceConfirmation onanswer={closedAsk} />
 {/if}
 
 <style>

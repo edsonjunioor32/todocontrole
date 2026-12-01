@@ -1,6 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { parseMoney } from '@todocontrole/core';
+  import ClosedInvoiceConfirmation from '../components/ClosedInvoiceConfirmation.svelte';
+  import { updateTransactionWithConfirmation } from '../lib/transaction-edit.ts';
   import type { Api } from '../lib/api.ts';
   import {
     centsToInput,
@@ -70,6 +72,7 @@
   let installments = $state(1);
   let note = $state(init.note);
   let split = $state<SplitDraft>(init.split);
+  let closedAsk = $state<((confirmed: boolean) => void) | null>(null);
   let busy = $state(false);
   let error = $state<string | null>(null);
 
@@ -106,8 +109,18 @@
     { value: 'custom', label: 'Valores livres' },
   ];
 
+  function askClosedInvoice(): Promise<boolean> {
+    return new Promise((resolve) => {
+      closedAsk = (confirmed) => {
+        closedAsk = null;
+        resolve(confirmed);
+      };
+    });
+  }
+
   async function submit(e: SubmitEvent) {
     e.preventDefault();
+    if (busy) return;
     error = null;
     if (!description.trim()) return void (error = 'Informe a descrição');
     if (amountCents === null || amountCents <= 0) return void (error = 'Valor inválido');
@@ -119,15 +132,21 @@
     busy = true;
     try {
       if (editing) {
-        await api.transactions.update(editing.id, {
-          description: description.trim(),
-          amountCents,
-          date,
-          categoryId: categoryId || null,
-          status,
-          note: note.trim() || null,
-          splits: shares.shares,
-        });
+        const saved = await updateTransactionWithConfirmation(
+          api.transactions,
+          editing.id,
+          {
+            description: description.trim(),
+            amountCents,
+            date,
+            categoryId: categoryId || null,
+            status,
+            note: note.trim() || null,
+            splits: shares.shares,
+          },
+          askClosedInvoice,
+        );
+        if (!saved) return;
       } else {
         const [kindKey, id] = where.split(':');
         await api.transactions.create({
@@ -305,3 +324,7 @@
     </button>
   </div>
 </form>
+
+{#if closedAsk}
+  <ClosedInvoiceConfirmation onanswer={closedAsk} />
+{/if}

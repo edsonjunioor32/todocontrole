@@ -1,13 +1,17 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import Icon from './components/Icon.svelte';
+  import Status from './components/Status.svelte';
   import { router, ROUTES, type RouteName } from './lib/router.svelte.ts';
   import { api, session } from './lib/session.svelte.ts';
+  import Charts from './routes/Charts.svelte';
   import Home from './routes/Home.svelte';
   import Invoices from './routes/Invoices.svelte';
   import Login from './routes/Login.svelte';
   import People from './routes/People.svelte';
   import Planning from './routes/Planning.svelte';
+  import Registry from './routes/Registry.svelte';
+  import Reports from './routes/Reports.svelte';
   import Settings from './routes/Settings.svelte';
   import Transactions from './routes/Transactions.svelte';
   import Telegram from './routes/Telegram.svelte';
@@ -133,14 +137,25 @@
       {#key router.current}
         {#if router.current === 'home'}<Home />
         {:else if router.current === 'transactions'}<Transactions />
-        {:else if router.current === 'monthly'}{#await import('./routes/MonthlyExpenses.svelte') then m}<m.default />{/await}
+        {:else if router.current === 'monthly'}
+          {#await import('./routes/MonthlyExpenses.svelte')}
+            <Status loading={true} error={null} />
+          {:then m}
+            <m.default />
+          {:catch}
+            <Status
+              loading={false}
+              error="Não foi possível abrir Despesas do mês. Recarregue a página para tentar novamente."
+              onretry={() => window.location.reload()}
+            />
+          {/await}
         {:else if router.current === 'invoices'}<Invoices />
-        {:else if router.current === 'charts'}{#await import('./routes/Charts.svelte') then m}<m.default />{/await}
+        {:else if router.current === 'charts'}<Charts />
         {:else if router.current === 'planning'}<Planning />
-        {:else if router.current === 'reports'}{#await import('./routes/Reports.svelte') then m}<m.default />{/await}
+        {:else if router.current === 'reports'}<Reports />
         {:else if router.current === 'people'}<People />
         {:else if router.current === 'telegram'}<Telegram />
-        {:else if router.current === 'registry'}{#await import('./routes/Registry.svelte') then m}<m.default />{/await}
+        {:else if router.current === 'registry'}<Registry />
         {:else}<Settings />
         {/if}
       {/key}

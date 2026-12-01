@@ -16,7 +16,7 @@
     INVOICE_STATUS_LABEL,
     pct,
   } from '../lib/format.ts';
-  import { monthRange } from '../lib/periods.ts';
+  import { monthRange, shiftMonth } from '../lib/periods.ts';
   import { loadRefs, type Refs } from '../lib/refs.ts';
   import type { DashboardSummary, ReportGroupBy, Transaction } from '../lib/types.ts';
   import TransactionForm from './TransactionForm.svelte';
@@ -34,6 +34,7 @@
   let summary = $state<DashboardSummary | null>(null);
   let quick = $state(false);
   let month = $state(currentMonth());
+  let latestLoad = 0;
   let drill = $state<{
     title: string;
     groupBy: ReportGroupBy;
@@ -44,16 +45,18 @@
   } | null>(null);
 
   async function load() {
+    const request = ++latestLoad;
     loading = true;
     error = null;
     try {
       const [r, s] = await Promise.all([loadRefs(api), api.summary(month)]);
+      if (request !== latestLoad) return;
       refs = r;
       summary = s;
     } catch (err) {
-      error = errorMessage(err);
+      if (request === latestLoad) error = errorMessage(err);
     } finally {
-      loading = false;
+      if (request === latestLoad) loading = false;
     }
   }
   $effect(() => {
@@ -62,6 +65,19 @@
   });
 
   const totalBalance = $derived(summary?.accounts.reduce((a, b) => a + b.balanceCents, 0) ?? 0);
+
+  function selectMonth(event: Event & { currentTarget: HTMLInputElement }) {
+    const input = event.currentTarget;
+    if (/^\d{4}-(0[1-9]|1[0-2])$/.test(input.value) && input.value >= '0100-01') {
+      month = input.value;
+    } else {
+      input.value = month;
+    }
+  }
+
+  function moveMonth(delta: number) {
+    month = shiftMonth(month, delta).padStart(7, '0');
+  }
 
   function open(title: string, groupBy: ReportGroupBy, key: string, m = month) {
     drill = { title, groupBy, key, ...monthRange(m) };
@@ -72,10 +88,37 @@
 </script>
 
 <section class="page" aria-labelledby="home-title">
-  <Topbar id="home-title" title="Visão Geral" subtitle="Resumo consolidado do seu mês financeiro"><input class="month-select" type="month" aria-label="Mês de referência" bind:value={month} />
+  <Topbar id="home-title" title="Visão Geral" subtitle="Resumo consolidado do seu mês financeiro">
+    <div class="month-navigation" role="group" aria-label="Navegação por mês">
+      <button
+        type="button"
+        class="button primary month-arrow"
+        aria-label="Mês anterior"
+        disabled={month <= '0100-01'}
+        onclick={() => moveMonth(-1)}
+      ><span aria-hidden="true">‹</span></button>
+      <input
+        class="month-select"
+        type="month"
+        aria-label="Mês de referência"
+        value={month}
+        min="0100-01"
+        max="9999-12"
+        placeholder="AAAA-MM"
+        onchange={selectMonth}
+      />
+      <button
+        type="button"
+        class="button primary month-arrow"
+        aria-label="Próximo mês"
+        disabled={month >= '9999-12'}
+        onclick={() => moveMonth(1)}
+      ><span aria-hidden="true">›</span></button>
+    </div>
       <button type="button" class="button primary" onclick={() => (quick = true)} disabled={!refs}>
         <Icon name="plus" size={16} /><span>Novo Lançamento</span>
-      </button></Topbar>
+      </button>
+  </Topbar>
   <div class="content">
 
   <Status {loading} {error} onretry={load} />
@@ -340,6 +383,27 @@
     onclose={() => (drill = null)}
   />
 {/if}
+
+<style>
+  .month-navigation {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .month-arrow {
+    min-width: 40px;
+    height: 40px;
+    padding: 0;
+    font-size: 1.375rem;
+  }
+
+  @media (max-width: 480px) {
+    .page :global(.topbar-actions) {
+      display: flex;
+    }
+  }
+</style>
 
 {#if quick && refs}
   <Modal title="Novo Lançamento" subtitle="Informe os dados para registrar o movimento" onclose={() => (quick = false)}>

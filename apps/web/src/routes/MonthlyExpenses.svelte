@@ -428,7 +428,7 @@
             <div class="batch-category">
               <label>
                 <input type="checkbox" checked={personItems.every(({ item }) => selectedItems.includes(item.id))} disabled={saving} onchange={(event) => (selectedItems = event.currentTarget.checked ? personItems.map(({ item }) => item.id) : [])} />
-                Selecionar todos os lançamentos visíveis
+                Selecionar todos
               </label>
               <label>
                 Nova categoria
@@ -446,15 +446,20 @@
             </div>
             <ul class="person-items">
               {#each personItems as { item, origin, cents } (item.id)}
+                {@const shares = itemShares(item)}
+                {@const shared = shares.length > 1 || cents !== item.signedCents}
                 <li>
-                  <div>
+                  <div class="person-item-description">
                     <label><input type="checkbox" aria-label={`Selecionar ${item.description}`} checked={selectedItems.includes(item.id)} disabled={saving} onchange={(event) => toggleItem(item.id, event.currentTarget.checked)} /> <strong>{item.description}</strong></label>
                     <small>{formatDate(item.date)} · {origin} · {nameOf(refs?.categories ?? [], item.categoryId) || 'Sem categoria'}</small>
                   </div>
+                  <div class="person-item-amount">
+                    <strong>{formatBRL(cents)}</strong>
+                    <small class="allocation-badge" class:shared>{shared ? 'Dividida' : '100% da pessoa'}</small>
+                  </div>
                   <div class="person-item-actions">
-                    <strong>{formatBRL(cents)}</strong><small>Parte da pessoa</small>
                     <label>
-                      <small>Categoria</small>
+                      <span class="sr-only">Categoria</span>
                       <select
                         class="owner-select"
                         aria-label={`Trocar categoria de ${item.description}`}
@@ -468,7 +473,7 @@
                         {/each}
                       </select>
                     </label>
-                    {#if canEditOwner(itemShares(item))}
+                    {#if canEditOwner(shares)}
                       <select
                         class="owner-select"
                         aria-label={`Trocar responsável na análise de ${item.description}`}
@@ -482,7 +487,7 @@
                       </select>
                     {/if}
                     <button type="button" class="button ghost" aria-label={`Editar na análise: ${item.description}`} disabled={saving || opening !== null} onclick={() => openEdit(item.id)}>
-                      {canEditOwner(itemShares(item)) ? 'Editar lançamento' : 'Editar lançamento e divisão'}
+                      {shared ? 'Editar divisão' : 'Editar'}
                     </button>
                     {#if feedback?.id === item.id && feedback.status === 'error'}
                       <small role="alert">{feedback.message}</small>
@@ -754,12 +759,21 @@
     border-bottom: 1px solid var(--line);
   }
   .category-totals dd { margin: 0; }
-  .category-totals dd, .person-items li > :last-child { text-align: right; flex-shrink: 0; }
-  .person-items li > :first-child { min-width: 0; overflow-wrap: anywhere; }
+  .category-totals dd, .person-item-amount { text-align: right; flex-shrink: 0; }
+  .person-item-description { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
   .person-items small { display: block; }
-  .batch-category { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-block: 12px; }
-  .person-item-actions { display: grid; gap: 4px; justify-items: end; }
-  .person-items li { flex-wrap: wrap; }
+  .batch-category, .person-item-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .batch-category { margin-block: 12px; }
+  .batch-category label { display: flex; align-items: center; gap: 6px; }
+  .batch-category select, .person-item-actions select { max-width: min(160px, 100%); }
+  .batch-category label, .person-item-actions label { min-width: 0; }
+  .person-item-actions small[role='alert'] { flex-basis: 100%; }
+  .person-items li { flex-wrap: wrap; align-items: center; }
+  .allocation-badge { padding: 2px 7px; border-radius: var(--radius-sm); background: var(--panel-2); }
+  .allocation-badge.shared { border: 1px solid var(--line); }
+  @media (max-width: 600px) {
+    .person-item-actions { flex-basis: 100%; }
+  }
 
   .responsible-cell span { display: block; }
   .owner-feedback:not(:empty) { margin-top: 4px; }

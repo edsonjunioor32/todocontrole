@@ -452,6 +452,13 @@
                   <div class="person-item-description">
                     <label><input type="checkbox" aria-label={`Selecionar ${item.description}`} checked={selectedItems.includes(item.id)} disabled={saving} onchange={(event) => toggleItem(item.id, event.currentTarget.checked)} /> <strong>{item.description}</strong></label>
                     <small>{formatDate(item.date)} · {origin} · {nameOf(refs?.categories ?? [], item.categoryId) || 'Sem categoria'}</small>
+                    {#if shared}
+                      <div class="person-item-shares" role="group" aria-label="Partes da despesa">
+                        {#each shares as share (share.personId)}
+                          <small>{personLabel(share.personId)} <b>{formatBRL(share.amountCents)}</b></small>
+                        {/each}
+                      </div>
+                    {/if}
                   </div>
                   <div class="person-item-amount">
                     <strong>{formatBRL(cents)}</strong>
@@ -761,6 +768,7 @@
   .category-totals dd { margin: 0; }
   .category-totals dd, .person-item-amount { text-align: right; flex-shrink: 0; }
   .person-item-description { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+  .person-item-shares { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; }
   .person-items small { display: block; }
   .batch-category, .person-item-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .batch-category { margin-block: 12px; }

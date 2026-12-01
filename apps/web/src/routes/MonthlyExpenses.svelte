@@ -50,7 +50,8 @@
   type Share = { personId: string; amountCents: number };
   type Feedback = { id: string; status: 'saving' | 'saved' | 'error'; message: string };
   let feedback = $state<Feedback | null>(null);
-  const saving = $derived(feedback?.status === 'saving');
+  let batchSaving = $state(false);
+  const saving = $derived(batchSaving || feedback?.status === 'saving');
   let scopeAsk = $state<((scope: EditScope | null) => void) | null>(null);
   let closedAsk = $state<((ok: boolean) => void) | null>(null);
   let allocEdit = $state<{ id: string; values: Record<string, string>; error: string | null } | null>(
@@ -91,7 +92,10 @@
     void cardFilter;
     void categoryFilter;
     void sourceFilter;
-    untrack(() => void load());
+    untrack(() => {
+      clearBatch();
+      void load();
+    });
   });
 
   const cardsById = $derived(new Map((refs?.cards ?? []).map((c) => [c.id, c])));
@@ -117,6 +121,60 @@
   }
 
   let selectedPerson = $state('');
+  let selectedItems = $state<string[]>([]);
+  let batchCategory = $state<string | null>(null);
+  let batchMessage = $state('');
+
+  function clearBatch() {
+    selectedItems = [];
+    batchCategory = null;
+    batchMessage = '';
+  }
+
+  function toggleItem(id: string, checked: boolean) {
+    selectedItems = checked ? [...selectedItems, id] : selectedItems.filter((itemId) => itemId !== id);
+  }
+
+  async function saveCategoryBatch() {
+    if (saving || batchCategory === null) return;
+    const categoryId = batchCategory || null;
+    const items = personItems.filter(({ item }) => selectedItems.includes(item.id) && item.categoryId !== categoryId);
+    if (!items.length) {
+      batchMessage = 'Os lançamentos selecionados já estão nessa categoria.';
+      return;
+    }
+    batchSaving = true;
+    batchMessage = '';
+    const savedIds = new Set<string>();
+    let detail = '';
+    let confirmedClosed = false;
+    try {
+      for (const { item } of items) {
+        const saved = await updateTransactionWithConfirmation(
+          api.transactions, item.id, { categoryId },
+          async () => {
+            if (!confirmedClosed) confirmedClosed = await askClosedInvoice();
+            return confirmedClosed;
+          },
+          'this',
+        );
+        if (!saved) {
+          detail = 'Operação interrompida na confirmação de fatura fechada.';
+          break;
+        }
+        savedIds.add(item.id);
+      }
+    } catch (err) {
+      detail = errorMessage(err);
+    } finally {
+      if (savedIds.size && !(await load(true))) {
+        detail += ' Não foi possível atualizar os subtotais.';
+      }
+      selectedItems = selectedItems.filter((id) => !savedIds.has(id) && items.some(({ item }) => item.id === id));
+      batchMessage = `Categoria atualizada em ${savedIds.size} de ${items.length} lançamentos. ${detail}`.trim();
+      batchSaving = false;
+    }
+  }
   const personItems = $derived.by(() =>
     visibleGroups.flatMap((group) =>
       group.items.flatMap((item) => {
@@ -276,7 +334,7 @@
   >
     <label class="month-toolbar-field">
       <span class="sr-only">Mês de referência</span>
-      <input type="month" aria-label="Mês de referência" bind:value={month} />
+      <input type="month" aria-label="Mês de referência" bind:value={month} disabled={batchSaving} />
     </label>
   </Topbar>
 
@@ -289,14 +347,14 @@
       <div class="monthly-expenses-filters">
         <label class="field filter-field">
           <span>Cartão</span>
-          <select bind:value={cardFilter}>
+          <select bind:value={cardFilter} disabled={batchSaving}>
             <option value="">Todos os cartões</option>
             {#each refs?.cards ?? [] as card (card.id)}<option value={card.id}>{card.name}</option>{/each}
           </select>
         </label>
         <label class="field filter-field">
           <span>Categoria</span>
-          <select bind:value={categoryFilter}>
+          <select bind:value={categoryFilter} disabled={batchSaving}>
             <option value="">Todas as categorias</option>
             {#each refs?.categories ?? [] as category (category.id)}
               <option value={category.id}>{category.parentId ? '↳ ' : ''}{category.name}</option>
@@ -307,9 +365,9 @@
     </section>
 
     <div class="filter-bar" role="group" aria-label="Origem da despesa">
-      <button type="button" class:active={sourceFilter === 'all'} class="filter-chip" onclick={() => (sourceFilter = 'all')}>Todos</button>
-      <button type="button" class:active={sourceFilter === 'cards'} class="filter-chip" onclick={() => (sourceFilter = 'cards')}>Cartões</button>
-      <button type="button" class:active={sourceFilter === 'accounts'} class="filter-chip" onclick={() => (sourceFilter = 'accounts')}>Contas</button>
+      <button type="button" disabled={batchSaving} class:active={sourceFilter === 'all'} class="filter-chip" onclick={() => (sourceFilter = 'all')}>Todos</button>
+      <button type="button" disabled={batchSaving} class:active={sourceFilter === 'cards'} class="filter-chip" onclick={() => (sourceFilter = 'cards')}>Cartões</button>
+      <button type="button" disabled={batchSaving} class:active={sourceFilter === 'accounts'} class="filter-chip" onclick={() => (sourceFilter = 'accounts')}>Contas</button>
     </div>
 
     <Status
@@ -345,7 +403,7 @@
         <ul class="responsible-grid">
           {#each peopleTotals as [personId, cents] (personId)}
             <li>
-              <button type="button" aria-pressed={selectedPerson === personId} onclick={() => selectedPerson = selectedPerson === personId ? '' : personId}>
+              <button type="button" disabled={batchSaving} aria-pressed={selectedPerson === personId} onclick={() => { clearBatch(); selectedPerson = selectedPerson === personId ? '' : personId; }}>
                 <span>{personLabel(personId)}</span><strong>{formatBRL(cents)}</strong>
               </button>
             </li>
@@ -364,6 +422,7 @@
           {#if feedback?.status === 'saved'}
             <p role="status">{feedback.message}</p>
           {/if}
+          {#if batchMessage}<p role="status">{batchMessage}</p>{/if}
           {#if personItems.length}
             <h3>Por categoria</h3>
             <dl class="category-totals">
@@ -372,10 +431,32 @@
               {/each}
             </dl>
             <h3>Lançamentos</h3>
+            <div class="batch-category">
+              <label>
+                <input type="checkbox" checked={personItems.every(({ item }) => selectedItems.includes(item.id))} disabled={saving} onchange={(event) => (selectedItems = event.currentTarget.checked ? personItems.map(({ item }) => item.id) : [])} />
+                Selecionar todos os lançamentos visíveis
+              </label>
+              <label>
+                Nova categoria
+                <select class="owner-select" bind:value={batchCategory} disabled={saving || !selectedItems.length}>
+                  <option value={null} disabled>Escolha uma categoria</option>
+                  <option value="">Sem categoria</option>
+                  {#each refs?.categories ?? [] as category (category.id)}
+                    <option value={category.id}>{category.parentId ? '↳ ' : ''}{category.name}</option>
+                  {/each}
+                </select>
+              </label>
+              <button type="button" class="button" disabled={saving || opening !== null || !selectedItems.length || batchCategory === null} onclick={saveCategoryBatch}>
+                {batchSaving ? 'Aplicando…' : `Aplicar categoria (${selectedItems.length})`}
+              </button>
+            </div>
             <ul class="person-items">
               {#each personItems as { item, origin, cents } (item.id)}
                 <li>
-                  <div><strong>{item.description}</strong><small>{formatDate(item.date)} · {origin} · {nameOf(refs?.categories ?? [], item.categoryId) || 'Sem categoria'}</small></div>
+                  <div>
+                    <label><input type="checkbox" aria-label={`Selecionar ${item.description}`} checked={selectedItems.includes(item.id)} disabled={saving} onchange={(event) => toggleItem(item.id, event.currentTarget.checked)} /> <strong>{item.description}</strong></label>
+                    <small>{formatDate(item.date)} · {origin} · {nameOf(refs?.categories ?? [], item.categoryId) || 'Sem categoria'}</small>
+                  </div>
                   <div class="person-item-actions">
                     <strong>{formatBRL(cents)}</strong><small>Parte da pessoa</small>
                     <label>
@@ -537,7 +618,7 @@
 {/if}
 
 {#if closedAsk}
-  <ClosedInvoiceConfirmation onanswer={closedAsk} />
+  <ClosedInvoiceConfirmation onanswer={closedAsk} batch={batchSaving} />
 {/if}
 
 <style>
@@ -682,6 +763,7 @@
   .category-totals dd, .person-items li > :last-child { text-align: right; flex-shrink: 0; }
   .person-items li > :first-child { min-width: 0; overflow-wrap: anywhere; }
   .person-items small { display: block; }
+  .batch-category { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-block: 12px; }
   .person-item-actions { display: grid; gap: 4px; justify-items: end; }
   .person-items li { flex-wrap: wrap; }
 

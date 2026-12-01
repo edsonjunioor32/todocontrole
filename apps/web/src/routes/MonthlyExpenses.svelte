@@ -203,6 +203,11 @@
     if (!ok) select.value = previous;
   }
 
+  async function refreshAfterEdit() {
+    const refreshed = await load(true);
+    if (!refreshed) error = 'Lançamento salvo, mas não foi possível atualizar os totais. Tente novamente.';
+  }
+
   function startAllocEdit(item: ExpenseItem) {
     const values: Record<string, string> = {};
     for (const share of itemShares(item))
@@ -348,6 +353,9 @@
               <p>{formatMonth(month)} · {personItems.length} lançamentos · Total líquido {formatBRL(personItems.reduce((sum, row) => sum + row.cents, 0))}</p>
             </div>
           </div>
+          {#if feedback?.status === 'saved'}
+            <p role="status">{feedback.message}</p>
+          {/if}
           {#if personItems.length}
             <h3>Por categoria</h3>
             <dl class="category-totals">
@@ -360,7 +368,28 @@
               {#each personItems as { item, origin, cents } (item.id)}
                 <li>
                   <div><strong>{item.description}</strong><small>{formatDate(item.date)} · {origin} · {nameOf(refs?.categories ?? [], item.categoryId) || 'Sem categoria'}</small></div>
-                  <div><strong>{formatBRL(cents)}</strong><small>Parte da pessoa</small></div>
+                  <div class="person-item-actions">
+                    <strong>{formatBRL(cents)}</strong><small>Parte da pessoa</small>
+                    {#if canEditOwner(itemShares(item))}
+                      <select
+                        class="owner-select"
+                        aria-label={`Trocar responsável na análise de ${item.description}`}
+                        value={selectedPerson}
+                        disabled={saving || opening !== null}
+                        onchange={(event) => changeOwner(item, event)}
+                      >
+                        {#each refs?.people ?? [] as person (person.id)}
+                          <option value={person.id}>{person.name}</option>
+                        {/each}
+                      </select>
+                    {/if}
+                    <button type="button" class="button ghost" aria-label={`Editar na análise: ${item.description}`} disabled={saving || opening !== null} onclick={() => openEdit(item.id)}>
+                      {canEditOwner(itemShares(item)) ? 'Editar lançamento' : 'Editar lançamento e divisão'}
+                    </button>
+                    {#if feedback?.id === item.id && feedback.status === 'error'}
+                      <small role="alert">{feedback.message}</small>
+                    {/if}
+                  </div>
                 </li>
               {/each}
             </ul>
@@ -468,7 +497,7 @@
 
 {#if editing && refs}
   <Modal title="Editar lançamento" onclose={() => (editing = null)}>
-    <TransactionForm {api} {refs} {editing} oncancel={() => (editing = null)} onsaved={() => { editing = null; void load(); }} />
+    <TransactionForm {api} {refs} {editing} oncancel={() => (editing = null)} onsaved={() => { editing = null; void refreshAfterEdit(); }} />
   </Modal>
 {/if}
 
@@ -630,6 +659,8 @@
   .category-totals dd, .person-items li > :last-child { text-align: right; flex-shrink: 0; }
   .person-items li > :first-child { min-width: 0; overflow-wrap: anywhere; }
   .person-items small { display: block; }
+  .person-item-actions { display: grid; gap: 4px; justify-items: end; }
+  .person-items li { flex-wrap: wrap; }
 
   .responsible-cell span { display: block; }
   .owner-feedback:not(:empty) { margin-top: 4px; }

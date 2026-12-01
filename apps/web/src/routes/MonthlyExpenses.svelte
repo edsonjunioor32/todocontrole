@@ -320,6 +320,21 @@
   }
 </script>
 
+{#snippet categorySelect(item: ExpenseItem, context: string)}
+  <select
+    class="owner-select"
+    aria-label={`Trocar categoria de ${item.description}${context}`}
+    value={item.categoryId ?? ''}
+    disabled={saving || opening !== null}
+    onchange={(event) => changeCategory(item, event)}
+  >
+    <option value="">Sem categoria</option>
+    {#each refs?.categories ?? [] as category (category.id)}
+      <option value={category.id}>{category.parentId ? '↳ ' : ''}{category.name}</option>
+    {/each}
+  </select>
+{/snippet}
+
 <section class="page" aria-labelledby="monthly-expenses-title">
   <Topbar
     id="monthly-expenses-title"
@@ -467,18 +482,7 @@
                   <div class="person-item-actions">
                     <label>
                       <span class="sr-only">Categoria</span>
-                      <select
-                        class="owner-select"
-                        aria-label={`Trocar categoria de ${item.description}`}
-                        value={item.categoryId ?? ''}
-                        disabled={saving || opening !== null}
-                        onchange={(event) => changeCategory(item, event)}
-                      >
-                        <option value="">Sem categoria</option>
-                        {#each refs?.categories ?? [] as category (category.id)}
-                          <option value={category.id}>{category.parentId ? '↳ ' : ''}{category.name}</option>
-                        {/each}
-                      </select>
+                      {@render categorySelect(item, ' na visão analítica')}
                     </label>
                     {#if canEditOwner(shares)}
                       <select
@@ -550,7 +554,11 @@
                       {formatDate(item.date)} · {statusLabel(item)}
                       {#if item.installmentNumber && item.installmentCount} · {item.installmentNumber}/{item.installmentCount}{/if}
                       {#if item.categoryId} · {nameOf(refs?.categories ?? [], item.categoryId)}{/if}
-                    </small></td>
+                    </small>
+                    <label class="monthly-category-edit">
+                      <span class="sr-only">Categoria</span>
+                      {@render categorySelect(item, '')}
+                    </label></td>
                     <td class="responsible-cell">
                       {#if allocEdit?.id === item.id}
                         <form class="alloc-form" onsubmit={(e) => { e.preventDefault(); void saveAlloc(item); }}>
@@ -790,6 +798,7 @@
     width: min(100%, 190px);
     min-height: 36px;
   }
+  .monthly-category-edit { display: block; margin-top: 6px; }
   .person-item-actions > .owner-select { width: 120px; }
   .person-item-actions > label > .owner-select { width: 150px; }
   .monthly-expenses-table td small { display: block; color: var(--text-muted); }

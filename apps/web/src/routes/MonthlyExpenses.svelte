@@ -30,14 +30,8 @@
   type ExpenseGroup = MonthlyExpenseGroup;
   type ExpenseItem = MonthlyExpenseItem;
 
-  function nextMonth(key: string): string {
-    const [year = 0, month = 1] = key.split('-').map(Number);
-    const next = new Date(Date.UTC(year, month, 1));
-    return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}`;
-  }
-
   let refs = $state<Refs | null>(null);
-  let month = $state(nextMonth(currentMonth()));
+  let month = $state(currentMonth());
   let cardFilter = $state('');
   let categoryFilter = $state('');
   let sourceFilter = $state<'all' | 'cards' | 'accounts'>('all');

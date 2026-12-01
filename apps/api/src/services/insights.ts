@@ -13,7 +13,18 @@ import {
   type ReportGroupBy,
   type ReportRow,
 } from '@todocontrole/core';
-import { and, eq, gte, inArray, isNull, like, lte } from 'drizzle-orm';
+import {
+  and,
+  eq,
+  getTableColumns,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  like,
+  lte,
+  or,
+} from 'drizzle-orm';
 import type { DB } from '../db/client.ts';
 import {
   accounts,
@@ -33,14 +44,36 @@ type TxRow = typeof transactions.$inferSelect;
 
 export function loadTransactions(db: Conn, ownerId: string, from: string, to: string) {
   const rows = db
-    .select()
+    .select({ ...getTableColumns(transactions), invoiceDueDate: invoices.dueDate })
     .from(transactions)
+    .leftJoin(
+      invoices,
+      and(
+        eq(invoices.id, transactions.invoiceId),
+        eq(invoices.ownerId, ownerId),
+        isNull(invoices.deletedAt),
+      ),
+    )
     .where(
       and(
         eq(transactions.ownerId, ownerId),
         isNull(transactions.deletedAt),
-        gte(transactions.date, from),
-        lte(transactions.date, to),
+        or(
+          and(
+            or(
+              eq(transactions.type, 'income'),
+              and(isNull(transactions.cardId), isNull(invoices.id)),
+            ),
+            gte(transactions.date, from),
+            lte(transactions.date, to),
+          ),
+          and(
+            inArray(transactions.type, ['expense', 'refund']),
+            isNotNull(invoices.id),
+            gte(invoices.dueDate, from),
+            lte(invoices.dueDate, to),
+          ),
+        ),
       ),
     )
     .orderBy(transactions.date)
@@ -62,7 +95,7 @@ const toReportRow = (t: Loaded): ReportRow => ({
   id: t.id,
   type: t.type,
   amountCents: t.amountCents,
-  date: t.date,
+  date: t.type === 'income' ? t.date : (t.invoiceDueDate ?? t.date),
   categoryId: t.categoryId,
   cardId: t.cardId,
   accountId: t.accountId,

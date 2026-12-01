@@ -72,21 +72,41 @@ describe('relatórios', () => {
     );
     expect(r.status).toBe(200);
     expect(r.body.data.totals).toMatchObject({
-      expenseCents: 31000,
+      expenseCents: 8000,
       incomeCents: 500000,
-      selfExpenseCents: 18000,
-      thirdPartyExpenseCents: 13000,
     });
+    const december = await ctx.call<Rep>(
+      'GET',
+      '/reports/summary?from=2026-12-01&to=2026-12-31&groupBy=category',
+    );
+    const monthly = await ctx.call<{ data: { totalCents: number; selfCents: number } }>(
+      'GET',
+      '/expenses/monthly?month=2026-12',
+    );
+    expect(monthly.status).toBe(200);
+    expect(december.body.data.totals).toMatchObject({
+      expenseCents: 23000,
+      incomeCents: 0,
+      selfExpenseCents: 10000,
+      thirdPartyExpenseCents: 13000,
+      netExpenseCents: monthly.body.data.totalCents,
+    });
+    expect(monthly.body.data.selfCents).toBe(december.body.data.totals.selfExpenseCents);
     expect(r.body.data.groups.find((g) => g.key === s.mercado.id)).toMatchObject({
       label: 'Mercado',
-      netExpenseCents: 21000,
-      selfExpenseCents: 11000,
+      netExpenseCents: 1000,
+      selfExpenseCents: 1000,
+    });
+    expect(december.body.data.groups.find((g) => g.key === s.mercado.id)).toMatchObject({
+      label: 'Mercado',
+      netExpenseCents: 20000,
+      selfExpenseCents: 10000,
     });
     expect(r.body.data.groups.find((g) => g.key === 'none')?.label).toBe('Sem categoria');
 
     const byPerson = await ctx.call<Rep>(
       'GET',
-      '/reports/summary?from=2026-11-01&to=2026-11-30&groupBy=person',
+      '/reports/summary?from=2026-12-01&to=2026-12-31&groupBy=person',
     );
     expect(byPerson.body.data.groups.find((g) => g.key === s.mom.id)).toMatchObject({
       label: 'Maria',
@@ -94,14 +114,14 @@ describe('relatórios', () => {
     });
     const byCard = await ctx.call<Rep>(
       'GET',
-      '/reports/summary?from=2026-11-01&to=2026-11-30&groupBy=card',
+      '/reports/summary?from=2026-12-01&to=2026-12-31&groupBy=card',
     );
     expect(byCard.body.data.groups.find((g) => g.key === s.nubank.id)?.label).toBe('Nubank');
     const byMonth = await ctx.call<Rep>(
       'GET',
-      '/reports/summary?from=2026-11-01&to=2026-11-30&groupBy=month',
+      '/reports/summary?from=2026-12-01&to=2026-12-31&groupBy=month',
     );
-    expect(byMonth.body.data.groups[0]?.label).toBe('2026-11');
+    expect(byMonth.body.data.groups[0]?.label).toBe('2026-12');
     const byAcc = await ctx.call<Rep>(
       'GET',
       '/reports/summary?from=2026-11-01&to=2026-11-30&groupBy=account',
@@ -110,14 +130,14 @@ describe('relatórios', () => {
 
     const dd = await ctx.call<{ data: { description: string; splits: unknown[] }[] }>(
       'GET',
-      `/reports/drilldown?from=2026-11-01&to=2026-11-30&groupBy=person&key=${s.wife.id}`,
+      `/reports/drilldown?from=2026-12-01&to=2026-12-31&groupBy=person&key=${s.wife.id}`,
     );
     expect(dd.body.data.map((t) => t.description)).toEqual(['Mercado']);
     const ddCat = await ctx.call<{ data: unknown[] }>(
       'GET',
       `/reports/drilldown?from=2026-11-01&to=2026-11-30&groupBy=category&key=${s.mercado.id}`,
     );
-    expect(ddCat.body.data).toHaveLength(2);
+    expect(ddCat.body.data).toHaveLength(1);
 
     expect(
       (await ctx.call('GET', '/reports/summary?from=2026-11-01&to=2026-11-30&groupBy=x')).status,

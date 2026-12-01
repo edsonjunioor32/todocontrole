@@ -74,7 +74,7 @@
 
   <form class="card section" onsubmit={(e) => e.preventDefault()} aria-label="Filtros do relatório">
     <div class="section-heading">
-      <div><h2>Filtros do relatório</h2><p>Combine período e agrupamento para uma análise precisa.</p></div>
+      <div><h2>Filtros do relatório</h2><p>Despesas de cartão pelo vencimento da fatura. Demais lançamentos pela data.</p></div>
       <span class="summary-card-badge" aria-hidden="true">⌁</span>
     </div>
     <div class="filter-grid report-filter-grid">

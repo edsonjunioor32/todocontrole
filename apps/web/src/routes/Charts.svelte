@@ -121,7 +121,7 @@
 </script>
 
 <section class="page charts-page" aria-labelledby="charts-title">
-  <Topbar id="charts-title" title="Gráficos" subtitle="Entenda para onde o seu dinheiro está indo">
+  <Topbar id="charts-title" title="Gráficos" subtitle="Despesas de cartão pelo vencimento da fatura. Demais lançamentos pela data.">
     <a class="button small outline" href="#/reports"><Icon name="reports" size={14} /> Relatórios</a>
   </Topbar>
 

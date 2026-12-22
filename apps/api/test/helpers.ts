@@ -24,7 +24,9 @@ export class FakeTelegram implements TelegramClient {
   }
 }
 
-export async function setup(opts: { now?: Date; llm?: LLMProvider | null } = {}) {
+export async function setup(
+  opts: { now?: Date; llm?: LLMProvider | null; mcpEnabled?: boolean } = {},
+) {
   cachedHash ??= await hashPassword(PASSWORD);
   const env = loadEnv({
     NODE_ENV: 'test',
@@ -32,6 +34,7 @@ export async function setup(opts: { now?: Date; llm?: LLMProvider | null } = {})
     AUTH_PASSWORD_HASH: cachedHash,
     TELEGRAM_WEBHOOK_SECRET: WEBHOOK_SECRET,
     CRON_ENABLED: 'false',
+    MCP_ENABLED: opts.mcpEnabled ? 'true' : 'false',
   });
   const { db, sqlite } = openDatabase(':memory:');
   const telegram = new FakeTelegram();

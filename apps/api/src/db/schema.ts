@@ -137,6 +137,16 @@ export const transactions = sqliteTable(
     index('transactions_invoice_idx').on(t.invoiceId),
     index('transactions_group_idx').on(t.installmentGroupId),
     index('transactions_source_ref_idx').on(t.source, t.sourceRef),
+    // Idempotência MCP no banco: único por (owner, prefixo da chave, parcela).
+    // Cobre replay exato e payload divergente (mesmo prefixo antes do '.') sem
+    // afetar lançamentos de outros canais nem exigir exclusão de dados legados.
+    uniqueIndex('transactions_mcp_source_ref_uq')
+      .on(
+        t.ownerId,
+        sql`CASE WHEN instr(${t.sourceRef}, '.') > 0 THEN substr(${t.sourceRef}, 1, instr(${t.sourceRef}, '.') - 1) ELSE ${t.sourceRef} END`,
+        sql`coalesce(${t.installmentNumber}, 0)`,
+      )
+      .where(sql`${t.source} = 'mcp' AND ${t.sourceRef} IS NOT NULL`),
     index('transactions_card_deleted_idx').on(t.cardId, t.deletedAt),
     index('transactions_owner_date_idx').on(t.ownerId, t.date),
   ],
@@ -258,6 +268,23 @@ export const sessions = sqliteTable(
     userAgent: text('user_agent'),
   },
   (t) => [uniqueIndex('sessions_token_uq').on(t.tokenHash)],
+);
+
+/** Tokens Bearer do MCP remoto, um por cliente; só o hash SHA-256 é guardado. */
+export const mcpTokens = sqliteTable(
+  'mcp_tokens',
+  {
+    ...common(),
+    name: text('name').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    scope: text('scope').notNull().default('read'),
+    lastUsedAt: text('last_used_at'),
+    revokedAt: text('revoked_at'),
+  },
+  (t) => [
+    uniqueIndex('mcp_tokens_name_uq').on(t.ownerId, t.name),
+    uniqueIndex('mcp_tokens_hash_uq').on(t.tokenHash),
+  ],
 );
 
 export const auditLog = sqliteTable(

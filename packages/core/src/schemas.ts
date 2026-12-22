@@ -83,6 +83,7 @@ export const TransactionStatus = z.enum(['paid', 'pending']);
 export const TransactionSource = z.enum([
   'app',
   'telegram',
+  'mcp',
   'recurrence',
   'import',
   'ourocard',

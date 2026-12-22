@@ -27,6 +27,7 @@ import { parseBody } from './routes/validate.ts';
 import { exportRoutes, importRoutes, transactionExtraRoutes } from './routes/data.ts';
 import { expenseRoutes, reportRoutes, summaryRoutes } from './routes/insights.ts';
 import { budgetRoutes, goalRoutes, recurrenceRoutes } from './routes/planning.ts';
+import { mcpRoutes } from './mcp/server.ts';
 import { getSelfPerson } from './services/finance.ts';
 import type { TelegramClient } from './telegram/client.ts';
 import { createPairingCode, TelegramBot, TelegramUpdate } from './telegram/bot.ts';
@@ -235,6 +236,25 @@ export function createApp(deps: AppDeps) {
   });
 
   app.route('/api', api);
+
+  // ---------- MCP remoto (desligado salvo MCP_ENABLED=true) ----------
+  if (env.MCP_ENABLED) {
+    app.route(
+      '/mcp',
+      mcpRoutes({
+        db,
+        ownerId: env.OWNER_ID,
+        logger,
+        now,
+        clientIp: (headers) =>
+          env.TRUST_PROXY
+            ? (headers.get('x-real-ip') ??
+              headers.get('x-forwarded-for')?.split(',')[0]?.trim() ??
+              'unknown')
+            : 'unknown',
+      }),
+    );
+  }
 
   // ---------- webhook ----------
   app.post('/webhooks/telegram', async (c) => {

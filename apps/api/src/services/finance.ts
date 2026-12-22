@@ -135,6 +135,8 @@ export interface CreatedTransactions {
   transactionIds: string[];
   installmentGroupId: string | null;
   idempotent: boolean;
+  /** Replay de chave cujo lançamento foi excluído (não recria; só informa). */
+  deleted?: boolean;
 }
 
 /** Cria lançamento(s) com splits, fatura e parcelamento calculados no core. */
@@ -148,7 +150,11 @@ export function createTransaction(
   return db.transaction((tx) => {
     if (input.clientId) {
       const dup = tx
-        .select({ id: transactions.id, groupId: transactions.installmentGroupId })
+        .select({
+          id: transactions.id,
+          groupId: transactions.installmentGroupId,
+          deletedAt: transactions.deletedAt,
+        })
         .from(transactions)
         .where(and(eq(transactions.ownerId, ownerId), eq(transactions.sourceRef, input.clientId)))
         .all();
@@ -157,6 +163,7 @@ export function createTransaction(
           transactionIds: dup.map((d) => d.id),
           installmentGroupId: dup[0]?.groupId ?? null,
           idempotent: true,
+          ...(dup.every((d) => d.deletedAt) ? { deleted: true } : {}),
         };
       }
     }
@@ -200,6 +207,7 @@ export function createTransaction(
           )
         : null;
     const ids: string[] = [];
+    const touchedInvoiceIds = new Set<string>();
     for (const item of plan) {
       const id = newId();
       const invoice =
@@ -242,9 +250,34 @@ export function createTransaction(
           note: input.note ?? null,
         })
         .run();
+      if (invoice) touchedInvoiceIds.add(invoice.id);
       insertSplits(tx, ownerId, id, splits);
       audit(tx, ownerId, actor, 'transactions', id, 'create', undefined, { ...item, splits });
       ids.push(id);
+    }
+    // Lançamento em fatura já fechada (ou com recebíveis) recalcula os
+    // recebíveis na hora, igual à exclusão e ao PATCH web; sem isso a parte
+    // da pessoa na fatura diverge do valor a receber. Vale MCP, web e bot.
+    for (const invoiceId of touchedInvoiceIds) {
+      const inv = tx
+        .select({ status: invoices.status })
+        .from(invoices)
+        .where(eq(invoices.id, invoiceId))
+        .get();
+      const hasReceivables = tx
+        .select({ id: receivables.id })
+        .from(receivables)
+        .where(
+          and(
+            eq(receivables.invoiceId, invoiceId),
+            eq(receivables.ownerId, ownerId),
+            isNull(receivables.deletedAt),
+          ),
+        )
+        .get();
+      if (inv?.status === 'closed' || hasReceivables) {
+        syncInvoiceReceivables(tx, ownerId, invoiceId);
+      }
     }
     const result = { transactionIds: ids, installmentGroupId: groupId, idempotent: false };
     onCommit?.(tx, result);

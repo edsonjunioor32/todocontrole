@@ -24,6 +24,11 @@ const EnvSchema = z.object({
     .string()
     .default('true')
     .transform((v) => v === 'true'),
+  /** MCP remoto em /mcp; nasce desligado e só liga com MCP_ENABLED=true. */
+  MCP_ENABLED: z
+    .string()
+    .default('false')
+    .transform((v) => v === 'true'),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

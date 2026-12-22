@@ -11,11 +11,13 @@
     "test:coverage": "vitest run --coverage",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
-    "build": "esbuild src/server.ts src/db/migrate.ts --bundle --platform=node --target=node24 --format=esm --outdir=build --external:better-sqlite3 --banner:js=\"import{createRequire}from'module';const require=createRequire(import.meta.url);\"",
-    "hash-password": "tsx src/auth/hash-password.ts"
+    "build": "esbuild src/server.ts src/db/migrate.ts src/mcp/tokens-cli.ts --bundle --platform=node --target=node24 --format=esm --outdir=build --external:better-sqlite3 --banner:js=\"import{createRequire}from'module';const require=createRequire(import.meta.url);\"",
+    "hash-password": "tsx src/auth/hash-password.ts",
+    "mcp-tokens": "tsx src/mcp/tokens-cli.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@todocontrole/core": "2.0.0",
     "better-sqlite3": "^12.4.1",
     "drizzle-orm": "^0.45.4",

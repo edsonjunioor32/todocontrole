@@ -29,7 +29,7 @@ export function randomCode(length = 8): string {
   return out;
 }
 
-export type Actor = 'web' | 'bot' | 'cron';
+export type Actor = 'web' | 'bot' | 'cron' | `mcp:${string}`;
 
 export function audit(
   db: Pick<DB, 'insert'>,

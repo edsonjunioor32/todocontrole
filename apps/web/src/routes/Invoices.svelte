@@ -4,6 +4,7 @@
   import { onMount } from 'svelte';
   import { parseMoney } from '@todocontrole/core';
   import Logo from '../components/Logo.svelte';
+  import Modal from '../components/Modal.svelte';
   import Status from '../components/Status.svelte';
   import { api } from '../lib/session.svelte.ts';
   import {
@@ -19,7 +20,8 @@
   } from '../lib/format.ts';
   import { createPaymentSubmitter } from '../lib/payment-attempts.ts';
   import { loadRefs, nameOf, type Refs } from '../lib/refs.ts';
-  import type { InvoiceDetail, InvoiceSummary } from '../lib/types.ts';
+  import type { InvoiceDetail, InvoiceSummary, Transaction } from '../lib/types.ts';
+  import TransactionForm from './TransactionForm.svelte';
 
   let refs = $state<Refs | null>(null);
   let cardId = $state('');
@@ -41,11 +43,14 @@
   let paymentPending = $state(false);
   type BillingSummary = { personId: string; text: string };
   let billing = $state<BillingSummary | null>(null);
+  let editing = $state<Transaction | null>(null);
+  let editLoadingId = $state<string | null>(null);
   const submitPayment = createPaymentSubmitter(api.invoices.pay);
 
   let listRequest = 0;
   let detailRequest = 0;
   let billingRequest = 0;
+  let editRequest = 0;
   let selectionVersion = 0;
 
   function invoiceOrder(a: InvoiceSummary, b: InvoiceSummary): number {
@@ -133,7 +138,10 @@
   function selectInvoice(id: string) {
     if (id === selectedId) return;
     selectionVersion++;
+    editRequest++;
     selectedId = id;
+    editing = null;
+    editLoadingId = null;
     msg = null;
     actionError = null;
     void loadDetail();
@@ -146,6 +154,7 @@
       listRequest++;
       detailRequest++;
       billingRequest++;
+      editRequest++;
     };
   });
 
@@ -199,6 +208,34 @@
   function move(d: InvoiceDetail, txId: string, invoiceId: string) {
     if (!invoiceId) return;
     void act(d, 'Lançamento movido.', () => api.transactions.update(txId, { invoiceId }));
+  }
+
+  async function openEdit(d: InvoiceDetail, txId: string) {
+    if (!canAct(d)) return;
+    const request = ++editRequest;
+    const selection = selectionVersion;
+    editLoadingId = txId;
+    actionError = null;
+    try {
+      const tx = await api.transactions.get(txId);
+      if (request !== editRequest || selection !== selectionVersion || !canAct(d)) return;
+      editing = tx;
+    } catch (err) {
+      if (request === editRequest && selection === selectionVersion) {
+        actionError = errorMessage(err);
+      }
+    } finally {
+      if (request === editRequest) editLoadingId = null;
+    }
+  }
+
+  async function onEditSaved() {
+    const selection = selectionVersion;
+    editing = null;
+    msg = 'Lançamento atualizado.';
+    actionError = null;
+    await loadList();
+    if (selection === selectionVersion) await loadDetail();
   }
 
   async function showBilling(d: InvoiceDetail, personId: string) {
@@ -404,6 +441,15 @@
                 </div>
                 <div class="transaction-actions">
                   {#if it.type === 'expense' || it.type === 'refund'}
+                    <button
+                      type="button"
+                      class="icon-button"
+                      title="Editar lançamento"
+                      disabled={editLoadingId === it.id}
+                      onclick={() => openEdit(d, it.id)}
+                    >
+                      <Icon name="edit" size={15} /><span class="sr-only">Editar {it.description}</span>
+                    </button>
                     <label class="field inline">
                       <span class="sr-only">Mover “{it.description}” para a fatura</span>
                       <select onchange={(e) => move(d, it.id, e.currentTarget.value)}>
@@ -424,3 +470,19 @@
   {/if}
   </div>
 </section>
+
+{#if editing && refs}
+  <Modal
+    title="Editar Lançamento"
+    subtitle="Altera apenas este lançamento (em parcelamentos, somente esta parcela)"
+    onclose={() => (editing = null)}
+  >
+    <TransactionForm
+      {api}
+      {refs}
+      {editing}
+      onsaved={() => void onEditSaved()}
+      oncancel={() => (editing = null)}
+    />
+  </Modal>
+{/if}

@@ -3,6 +3,7 @@
   import Topbar from '../components/Topbar.svelte';
   import { onMount } from 'svelte';
   import { parseMoney } from '@todocontrole/core';
+  import ClosedInvoiceConfirmation from '../components/ClosedInvoiceConfirmation.svelte';
   import Logo from '../components/Logo.svelte';
   import Modal from '../components/Modal.svelte';
   import Status from '../components/Status.svelte';
@@ -43,14 +44,21 @@
   let paymentPending = $state(false);
   type BillingSummary = { personId: string; text: string };
   let billing = $state<BillingSummary | null>(null);
+  type InvoiceItem = InvoiceDetail['items'][number];
+  type DeleteTarget = { invoice: InvoiceDetail; item: InvoiceItem };
   let editing = $state<Transaction | null>(null);
   let editLoadingId = $state<string | null>(null);
+  let deleting = $state<DeleteTarget | null>(null);
+  let deletePendingScope = $state<'this' | 'following' | 'all' | null>(null);
+  let deleteBusy = $state(false);
+  let deleteError = $state<string | null>(null);
   const submitPayment = createPaymentSubmitter(api.invoices.pay);
 
   let listRequest = 0;
   let detailRequest = 0;
   let billingRequest = 0;
   let editRequest = 0;
+  let deleteRequest = 0;
   let selectionVersion = 0;
 
   function invoiceOrder(a: InvoiceSummary, b: InvoiceSummary): number {
@@ -139,9 +147,14 @@
     if (id === selectedId) return;
     selectionVersion++;
     editRequest++;
+    deleteRequest++;
     selectedId = id;
     editing = null;
     editLoadingId = null;
+    deleting = null;
+    deletePendingScope = null;
+    deleteBusy = false;
+    deleteError = null;
     msg = null;
     actionError = null;
     void loadDetail();
@@ -155,12 +168,19 @@
       detailRequest++;
       billingRequest++;
       editRequest++;
+      deleteRequest++;
     };
   });
 
-  function canAct(d: InvoiceDetail) {
-    return !loading && !error && detail === d && d.invoice.id === selectedId &&
-      d.invoice.cardId === cardId;
+  function canAct(d: InvoiceDetail | null | undefined): d is InvoiceDetail {
+    return (
+      d != null &&
+      !loading &&
+      !error &&
+      detail === d &&
+      d.invoice.id === selectedId &&
+      d.invoice.cardId === cardId
+    );
   }
 
   async function act(d: InvoiceDetail, label: string, fn: () => Promise<unknown>) {
@@ -236,6 +256,73 @@
     actionError = null;
     await loadList();
     if (selection === selectionVersion) await loadDetail();
+  }
+
+  function isClosedInvoice(d: InvoiceDetail) {
+    return d.invoice.status !== 'open' || d.status !== 'open';
+  }
+
+  function openDelete(d: InvoiceDetail, item: InvoiceItem) {
+    if (!canAct(d)) return;
+    deleteRequest++;
+    deleteError = null;
+    deletePendingScope = null;
+    deleteBusy = false;
+    deleting = { invoice: d, item };
+  }
+
+  function closeDelete() {
+    if (deleteBusy) return;
+    deleteRequest++;
+    deleting = null;
+    deletePendingScope = null;
+    deleteError = null;
+  }
+
+  function requestDeleteScope(scope: 'this' | 'following' | 'all') {
+    if (!deleting || deleteBusy) return;
+    deleteError = null;
+    if (isClosedInvoice(deleting.invoice)) {
+      deletePendingScope = scope;
+      return;
+    }
+    void confirmDelete(scope);
+  }
+
+  function answerClosedDelete(confirmed: boolean) {
+    if (!confirmed) {
+      deletePendingScope = null;
+      return;
+    }
+    const scope = deletePendingScope;
+    deletePendingScope = null;
+    if (scope) void confirmDelete(scope);
+  }
+
+  async function confirmDelete(scope: 'this' | 'following' | 'all') {
+    if (!deleting || deleteBusy) return;
+    const target = deleting;
+    if (!canAct(target.invoice)) return;
+    const request = ++deleteRequest;
+    const selection = selectionVersion;
+    deleteBusy = true;
+    deleteError = null;
+    try {
+      const result = await api.transactions.remove(target.item.id, scope);
+      if (request !== deleteRequest || selection !== selectionVersion) return;
+      deleting = null;
+      deletePendingScope = null;
+      msg = result.deleted > 1 ? 'Lançamentos excluídos.' : 'Lançamento excluído.';
+      actionError = null;
+      await loadList();
+      if (selection === selectionVersion) await loadDetail();
+    } catch (err) {
+      if (request === deleteRequest && selection === selectionVersion) {
+        deleteError = errorMessage(err);
+      }
+    } finally {
+      if (request === deleteRequest) deleteBusy = false;
+    }
   }
 
   async function showBilling(d: InvoiceDetail, personId: string) {
@@ -445,10 +532,19 @@
                       type="button"
                       class="icon-button"
                       title="Editar lançamento"
-                      disabled={editLoadingId === it.id}
+                      disabled={editLoadingId === it.id || deleteBusy}
                       onclick={() => openEdit(d, it.id)}
                     >
                       <Icon name="edit" size={15} /><span class="sr-only">Editar {it.description}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="icon-button danger"
+                      title="Excluir lançamento"
+                      disabled={editLoadingId === it.id || deleteBusy}
+                      onclick={() => openDelete(d, it)}
+                    >
+                      <Icon name="trash" size={15} /><span class="sr-only">Excluir {it.description}</span>
                     </button>
                     <label class="field inline">
                       <span class="sr-only">Mover “{it.description}” para a fatura</span>
@@ -485,4 +581,48 @@
       oncancel={() => (editing = null)}
     />
   </Modal>
+{/if}
+
+{#if deleting}
+  {@const target = deleting.item}
+  <Modal title="Excluir lançamento" onclose={closeDelete}>
+    <p>Excluir “{target.description}” ({formatBRL(target.amountCents)})?</p>
+    {#if deleteError}<p class="error-text" role="alert">{deleteError}</p>{/if}
+    <div class="actions wrap">
+      <button type="button" class="button ghost" disabled={deleteBusy} onclick={closeDelete}
+        >Cancelar</button
+      >
+      {#if target.installmentGroupId}
+        <button
+          type="button"
+          class="button danger"
+          disabled={deleteBusy}
+          onclick={() => requestDeleteScope('this')}>Só esta</button
+        >
+        <button
+          type="button"
+          class="button danger"
+          disabled={deleteBusy}
+          onclick={() => requestDeleteScope('following')}>Esta e as próximas</button
+        >
+        <button
+          type="button"
+          class="button danger"
+          disabled={deleteBusy}
+          onclick={() => requestDeleteScope('all')}>Todas</button
+        >
+      {:else}
+        <button
+          type="button"
+          class="button danger"
+          disabled={deleteBusy}
+          onclick={() => requestDeleteScope('this')}>Excluir</button
+        >
+      {/if}
+    </div>
+  </Modal>
+{/if}
+
+{#if deletePendingScope}
+  <ClosedInvoiceConfirmation onanswer={answerClosedDelete} />
 {/if}
